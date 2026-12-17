@@ -27,6 +27,7 @@ export function GitReviewDiff({
   onLocate,
   annotations,
   location,
+  lineAction,
 }: {
   model: ReviewModel;
   query?: string;
@@ -35,6 +36,7 @@ export function GitReviewDiff({
   onLocate?: (element: HTMLElement) => void;
   annotations?: DiffAnnotationBinding<AnnotationDraftTarget>;
   location?: DiffLineRange;
+  lineAction?: (side: "old" | "new", line: number) => ReactNode;
 }) {
   const [hasWrap, setWrap] = useState(true);
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
@@ -237,6 +239,7 @@ export function GitReviewDiff({
               {parts}
             </span>
           </code>
+          {line !== null && lineAction?.(annotationSide, line)}
         </div>
       );
     };

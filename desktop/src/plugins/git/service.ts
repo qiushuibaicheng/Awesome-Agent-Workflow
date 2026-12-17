@@ -1,4 +1,8 @@
 import type { GitHost } from "../host/types.ts";
+import type { GithubReviewWorkspace } from "./review/githubReviewWorkspace.ts";
+import type { LoadReviewInbox } from "./review/reviewGroups.ts";
+import type { GithubRepository } from "./review/githubPullRequests.ts";
+import type { GithubViewedFiles } from "./review/viewedFiles.ts";
 import type { GitReviewNavigation, ProjectGitQuery } from "./types.ts";
 
 import type {} from "cordis";
@@ -12,6 +16,12 @@ declare module "cordis" {
 
 export interface GitService extends Pick<GitHost, "status" | "diff"> {
   readonly reviewRailWidth: number;
+  readonly githubViewedFiles: GithubViewedFiles;
+  readonly githubReview?: GithubReviewWorkspace;
+  readonly reviewInbox?: LoadReviewInbox;
+  readonly githubOrigin?: (
+    path: string,
+  ) => Promise<GithubRepository | undefined>;
   setReviewRailWidth(this: void, width: number): void;
   query(this: void, project: string): ProjectGitQuery;
 }

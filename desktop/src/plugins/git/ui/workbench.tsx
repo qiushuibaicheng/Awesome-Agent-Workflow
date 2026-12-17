@@ -1,6 +1,9 @@
 import type { Context } from "cordis";
 import { createStore } from "zustand";
-import type { PanelTab, WorkbenchContributions } from "../../workbench/types.ts";
+import type {
+  PanelTab,
+  WorkbenchContributions,
+} from "../../workbench/types.ts";
 import { useRegisteredSnapshot } from "../../../shared/state/useRegisteredSnapshot.ts";
 import type {
   ProjectAnnotationEditor,
@@ -20,7 +23,8 @@ import {
   pathName,
   projectFolderPath,
 } from "../../../shared/panelPaths.ts";
-import { FileDiffIcon } from "../../../shared/ui/icons.tsx";
+import { FileDiffIcon, GitBranchIcon } from "../../../shared/ui/icons.tsx";
+import activeCodeReviewIcon from "../../../shared/assets/activity-rail/code-review.webp";
 import { FileDisplayIcon } from "../../../shared/ui/file-icons/fileDisplay.tsx";
 import { resolveIconName } from "../../../shared/ui/file-icons/fileDisplayHelpers.ts";
 import { readDiffReference } from "../review/diffReference.ts";
@@ -37,10 +41,18 @@ import { GitReviewDiff } from "./GitReviewDiff.tsx";
 import { gitAnnotationRevision } from "../review/annotationRevision.ts";
 import type { GitReviewNavigation } from "../types.ts";
 import { includesDiffLine } from "../../../shared/annotations/diffSelection.ts";
+import {
+  CodeReviewSidebar,
+  CodeReviewWorkArea,
+  type CodeReviewProjectBinding,
+  type CodeReviewSelection,
+} from "./CodeReview.tsx";
 
 /** Diff tabs from existing layouts remain readable after review moved into its own panel. */
 function readDiffTab(tab: PanelTab | undefined) {
-  return tab?.kind === "diff" && tab.data ? readDiffReference(tab.data) : undefined;
+  return tab?.kind === "diff" && tab.data
+    ? readDiffReference(tab.data)
+    : undefined;
 }
 
 export function gitPanels(
@@ -120,22 +132,32 @@ export function gitPanels(
           typeLabel: "Diff",
           badge: "Diff",
           icon: change.path ? (
-            <FileDisplayIcon name={resolveIconName(change.path)} className="shrink-0" />
-          ) : <FileDiffIcon className="ui-icon-14 shrink-0" />,
+            <FileDisplayIcon
+              name={resolveIconName(change.path)}
+              className="shrink-0"
+            />
+          ) : (
+            <FileDiffIcon className="ui-icon-14 shrink-0" />
+          ),
         };
       },
       View: function GitPatchPanel({ project, tab, openPath }) {
-        const watchActivity = useRegisteredSnapshot(activity, (state) => state?.watch);
+        const watchActivity = useRegisteredSnapshot(
+          activity,
+          (state) => state?.watch,
+        );
         const entry = readDiffTab(tab);
-        return entry && (
-          <GitDiffView
-            project={project}
-            gitService={git}
-            repoRoot={entry.repoRoot}
-            change={entry.change}
-            onFile={openPath}
-            watchActivity={watchActivity}
-          />
+        return (
+          entry && (
+            <GitDiffView
+              project={project}
+              gitService={git}
+              repoRoot={entry.repoRoot}
+              change={entry.change}
+              onFile={openPath}
+              watchActivity={watchActivity}
+            />
+          )
         );
       },
     },
@@ -149,11 +171,29 @@ export function apply(ctx: Context): void {
   const { git, workbench } = ctx;
   const review = createGitReviewNavigation(workbench);
   ctx.effect(() => () => review.dispose(), "git:review-navigation");
-  const activity = createStore<{
-    watch?: ProjectWorkspace["subscribeWorkspaceActivity"];
-    scope?: ToolProjectSource;
-    annotationEditor?: ProjectAnnotationEditor;
-  }>(() => ({}));
+  const activity = createStore<CodeReviewProjectBinding>(() => ({}));
+  const selection = createStore<CodeReviewSelection>(() => ({ kind: "idle" }));
+  ctx.effect(() => {
+    const binding = ctx.inject(["account"], function reviewAccount(scoped) {
+      const { state } = scoped.account;
+      scoped.effect(() => {
+        const sync = () => {
+          const accountId = state.getState().currentUser?.id;
+          if (activity.getState().accountId === accountId) return;
+          selection.setState({ kind: "idle" }, true);
+          activity.setState({ accountId });
+        };
+        const unsubscribe = state.subscribe(sync);
+        sync();
+        return () => {
+          unsubscribe();
+          selection.setState({ kind: "idle" }, true);
+          activity.setState({ accountId: undefined });
+        };
+      });
+    });
+    return () => binding.dispose();
+  }, "git:review-account");
   const annotationView: NonNullable<
     GitReviewNavigation["annotationView"]
   > = async (annotation) => {
@@ -181,8 +221,10 @@ export function apply(ctx: Context): void {
     );
     if (!change) return null;
     const diff = await git.diff(anchor.target, change);
-    if ((await gitAnnotationRevision(change, diff)) !== annotation.revision ||
-      scope !== activity.getState().scope)
+    if (
+      (await gitAnnotationRevision(change, diff)) !== annotation.revision ||
+      scope !== activity.getState().scope
+    )
       return null;
     const model = reviewModel(diff);
     if (
@@ -214,18 +256,72 @@ export function apply(ctx: Context): void {
     );
   };
   ctx.provide("gitUi", { ...review.navigation, annotationView });
-  ctx.effect(() => {
-    const binding = ctx.inject(["project"], function gitWorkspaceActivity(scoped) {
-      const { subscribeWorkspaceActivity } = scoped.project.projects;
-      scoped.effect(() => {
-        activity.setState({
-          watch: subscribeWorkspaceActivity,
-          scope: scoped.project.projects.workspace,
-          annotationEditor: scoped.project.drafts.annotationEditor,
-        });
-        return () => activity.setState({}, true);
+  function gitWorkspaceActivity(scoped: Context) {
+    const { subscribeWorkspaceActivity } = scoped.project.projects;
+    scoped.effect(() =>
+      workbench.register("sidebar", {
+        id: "code-review",
+        label: "代码审查",
+        order: 40,
+        Icon: GitBranchIcon,
+        activeIconSrc: activeCodeReviewIcon,
+        keepMounted: true,
+        View: ({ project }) => (
+          <CodeReviewSidebar
+            project={project}
+            selection={selection}
+            git={git}
+            binding={activity}
+          />
+        ),
+        WorkArea: ({ project }) => (
+          <CodeReviewWorkArea
+            project={project}
+            git={git}
+            workbench={workbench}
+            selection={selection}
+            binding={activity}
+          />
+        ),
+      }),
+    );
+    scoped.effect(() => {
+      activity.setState({
+        watch: subscribeWorkspaceActivity,
+        scope: scoped.project.projects.workspace,
+        annotationEditor: scoped.project.drafts.annotationEditor,
+        toolPaths: () => scoped.project.projects.workspace.getState().toolPaths,
+        startReview: async (project, prompt) => {
+          try {
+            const started =
+              await scoped.project.sessions.startNewSession(project);
+            if (!started.ok) {
+              workbench.showToast({
+                message: started.reason,
+                variant: "warn",
+              });
+              return;
+            }
+            if (!scoped.project.drafts.composer.prefill(prompt))
+              workbench.showToast({
+                message: "审查草稿未能填入，请重新打开 PR 再试",
+                variant: "warn",
+              });
+          } catch (error) {
+            workbench.showToast({
+              message:
+                error instanceof Error ? error.message : "无法创建审查会话",
+              variant: "warn",
+            });
+          }
+        },
       });
+      return () =>
+        activity.setState({ accountId: activity.getState().accountId }, true);
     });
+  }
+  ctx.effect(() => {
+    const binding = ctx.inject(["project"], gitWorkspaceActivity);
     return () => binding.dispose();
   }, "git:workspace-activity");
   for (const panel of gitPanels(git, activity, review.requests))

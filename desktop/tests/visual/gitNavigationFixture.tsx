@@ -38,6 +38,7 @@ const query = {
   subscribe: () => () => {},
 };
 const git: GitService = {
+  githubViewedFiles: { read: () => [], save: () => {} },
   query: () => query,
   reviewRailWidth: 240,
   setReviewRailWidth: () => {},

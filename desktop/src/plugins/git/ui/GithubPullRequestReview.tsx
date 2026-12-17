@@ -1,0 +1,451 @@
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import type { WorkbenchService } from "../../workbench/service.ts";
+import { useRegisteredSnapshot } from "../../../shared/state/useRegisteredSnapshot.ts";
+import { ActionButton, Badge } from "../../../shared/ui/controls.tsx";
+import { CopyButton } from "../../../shared/ui/CopyButton.tsx";
+import { SegmentedControl } from "../../../shared/ui/controls/SegmentedControl.tsx";
+import { GitBranchIcon } from "../../../shared/ui/icons.tsx";
+import { PageHeader } from "../../../shared/ui/PageHeader.tsx";
+import { settingsInputClass } from "../../../shared/ui/inputStyles.ts";
+import { formatLastOpened } from "../../../shared/workspaceText.ts";
+import {
+  githubPullUrl,
+  listGithubPullFiles,
+  listGithubReviewComments,
+  readGithubPull,
+  type GithubPullRequest,
+  type GithubRead,
+  type GithubReviewComment,
+  type GithubRepository,
+} from "../review/githubPullRequests.ts";
+import {
+  emptyDrafts,
+  githubDraftKey,
+  type GithubDraftScope,
+} from "../review/githubReviewDrafts.ts";
+import type { GithubReviewWorkspace } from "../review/githubReviewWorkspace.ts";
+import type { GithubViewedFiles } from "../review/viewedFiles.ts";
+import { GithubReviewResource } from "./GithubReviewResource.tsx";
+import { GithubPullFiles } from "./GithubPullFiles.tsx";
+import { GithubPullSummary } from "./GithubPullSummary.tsx";
+import { GitLineTotals } from "./GitLineStats.tsx";
+import {
+  GithubPullNotes,
+  type GithubNoteLocation,
+} from "./GithubPullNotes.tsx";
+
+const detailTabs = [
+  { value: "overview", label: "摘要" },
+  { value: "files", label: "更改" },
+] as const;
+type DetailTab = (typeof detailTabs)[number]["value"];
+const noComments: readonly GithubReviewComment[] = [];
+
+interface ReviewProps {
+  repository: GithubRepository;
+  number: number;
+  workbench: Pick<WorkbenchService, "openExternal" | "showToast">;
+  viewedFiles: GithubViewedFiles;
+  review?: GithubReviewWorkspace;
+  onReview?: (prompt: string) => Promise<void>;
+}
+
+export function GithubPullRequestReview(props: ReviewProps) {
+  const { repository, number, review } = props;
+  const viewer = useRegisteredSnapshot(review?.state, (value) => value?.viewer);
+  const read = viewer ? review?.read : undefined;
+  const load = useCallback(
+    (signal: AbortSignal) => readGithubPull(repository, number, signal, read),
+    [repository, number, read],
+  );
+  return (
+    <GithubReviewResource load={load} loadingLabel="正在读取 PR…">
+      {(pr) => (
+        <GithubPullReviewContent
+          key={pr.head.sha + ":" + (viewer ?? "")}
+          {...props}
+          pr={pr}
+          viewer={viewer}
+          read={read}
+        />
+      )}
+    </GithubReviewResource>
+  );
+}
+
+function GithubPullReviewContent({
+  repository,
+  number,
+  workbench,
+  viewedFiles,
+  review,
+  onReview,
+  pr,
+  viewer,
+  read,
+}: ReviewProps & {
+  pr: GithubPullRequest;
+  viewer?: string | null;
+  read?: GithubRead;
+}) {
+  const id = useId();
+  const root = useRef<HTMLElement>(null);
+  const [tab, selectTab] = useState<DetailTab>("files");
+  const [question, setQuestion] = useState("");
+  const [isOpening, setIsOpening] = useState(false);
+  const [selected, setSelected] = useState<string>();
+  const [reveal, setReveal] = useState<{
+    anchor: GithubNoteLocation;
+    attempt: number;
+  }>();
+  const [attempt, setAttempt] = useState(0);
+  const [published, setPublished] = useState<{
+    attempt: number;
+    comments: readonly GithubReviewComment[];
+    error?: string;
+  }>();
+  const [justPublished, setJustPublished] = useState<
+    readonly GithubReviewComment[]
+  >([]);
+  const url = githubPullUrl(repository, number);
+  const loadFiles = useCallback(
+    (signal: AbortSignal) =>
+      listGithubPullFiles(repository, number, signal, read),
+    [repository, number, read],
+  );
+  const scope = useMemo<GithubDraftScope | undefined>(
+    () =>
+      viewer
+        ? { viewer, repository, number, revision: pr.head.sha }
+        : undefined,
+    [viewer, repository, number, pr.head.sha],
+  );
+  const scopeKey = scope ? githubDraftKey(scope) : "";
+  const drafts =
+    useRegisteredSnapshot(review?.state, (value) => value?.scopes[scopeKey]) ??
+    emptyDrafts;
+  const publishing = useRegisteredSnapshot(
+    review?.state,
+    (value) => value?.publishing,
+  );
+  const comments = useMemo(() => {
+    const remote = published?.comments ?? noComments;
+    const ids = new Set(remote.map((comment) => comment.id));
+    return [
+      ...remote,
+      ...justPublished.filter((comment) => !ids.has(comment.id)),
+    ];
+  }, [published, justPublished]);
+  const locations = useMemo<GithubNoteLocation[]>(
+    () => [
+      ...drafts
+        .filter((draft) => draft.state === "pending")
+        .map((draft) => ({ ...draft, key: draft.id })),
+      ...comments.flatMap((comment) =>
+        comment.line
+          ? [
+              {
+                key: "remote-" + comment.id,
+                path: comment.path,
+                line: comment.line,
+                side: comment.side ?? "RIGHT",
+              },
+            ]
+          : [],
+      ),
+    ],
+    [comments, drafts],
+  );
+
+  useEffect(() => {
+    if (scope) review?.load(scope);
+  }, [review, scope]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadComments() {
+      const all = new Map<number, GithubReviewComment>();
+      for (let page = 1; ; page++) {
+        const result = await listGithubReviewComments(
+          repository,
+          number,
+          controller.signal,
+          read,
+          page,
+        );
+        for (const comment of result.items) all.set(comment.id, comment);
+        if (!result.hasMore) return [...all.values()];
+      }
+    }
+    void loadComments().then(
+      (items) => {
+        if (!controller.signal.aborted)
+          setPublished({ attempt, comments: items });
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted)
+          setPublished({
+            attempt,
+            comments: noComments,
+            error: error instanceof Error ? error.message : "读取批注失败。",
+          });
+      },
+    );
+    return () => controller.abort();
+  }, [repository, number, read, attempt]);
+
+  function revealLocation(anchor: GithubNoteLocation) {
+    setSelected(anchor.key);
+    setReveal((previous) => ({
+      anchor,
+      attempt: (previous?.attempt ?? 0) + 1,
+    }));
+    selectTab("files");
+  }
+
+  function focusNote(key: string) {
+    setSelected(key);
+    requestAnimationFrame(() => {
+      const note = root.current?.querySelector<HTMLElement>(
+        "#" + CSS.escape("github-note-" + key),
+      );
+      note?.focus({ preventScroll: true });
+      note?.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  async function openAgentSession(input?: string) {
+    if (!onReview || isOpening) return;
+    setIsOpening(true);
+    try {
+      await onReview(
+        [
+          input
+            ? "请根据这个 GitHub Pull Request 的实际差异回答问题。"
+            : "请审查这个 GitHub Pull Request，仅分析并输出审查意见。",
+          "PR 地址：" + url,
+          "审查提交：" + pr.head.sha,
+          input
+            ? "问题：" + input
+            : "请按优先级列出变更引入的正确性问题或回归风险，给出文件、行号、依据和建议。",
+          "请勿修改代码或发布评论。",
+        ].join("\n"),
+      );
+    } finally {
+      setIsOpening(false);
+    }
+  }
+
+  function askAboutPr(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const input = question.trim();
+    if (input) void openAgentSession(input);
+  }
+
+  const status = pr.merged
+    ? "已合并"
+    : pr.state === "closed"
+      ? "已关闭"
+      : pr.draft
+        ? "草稿"
+        : "开放";
+  return (
+    <section
+      ref={root}
+      className="@container flex h-full min-h-0 min-w-0 flex-col text-ui-base"
+    >
+      <header className="shrink-0 space-y-2 border-b border-line bg-base px-4 pt-3 pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-ui-sm text-ink-mute">
+            <Badge
+              tone={
+                status === "已合并"
+                  ? "info"
+                  : status === "开放"
+                    ? "ok"
+                    : "neutral"
+              }
+            >
+              <GitBranchIcon className="ui-icon-14" />
+              {status}
+            </Badge>
+            <span className="wrap-anywhere">
+              {repository.owner}/{repository.name} #{pr.number}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {onReview && (
+              <ActionButton
+                tone="ghost"
+                size="compact"
+                disabled={isOpening}
+                onClick={() => void openAgentSession()}
+              >
+                在会话中审查
+              </ActionButton>
+            )}
+            <CopyButton
+              label="复制 PR 链接"
+              getText={() => url}
+              iconOnly
+              size="md"
+            />
+            <ActionButton
+              tone="secondary"
+              size="compact"
+              onClick={() => {
+                void workbench.openExternal(url).catch(() =>
+                  workbench.showToast({
+                    message: "无法打开 GitHub 页面",
+                    variant: "warn",
+                  }),
+                );
+              }}
+            >
+              在 GitHub 打开
+            </ActionButton>
+          </div>
+        </div>
+        <PageHeader
+          title={pr.title}
+          description={
+            <span className="inline-flex max-w-full flex-wrap gap-x-2 gap-y-1">
+              {pr.user && (
+                <span className="font-medium text-ink">{pr.user.login}</span>
+              )}
+              {pr.created_at && (
+                <time dateTime={pr.created_at}>
+                  {formatLastOpened(pr.created_at)}
+                </time>
+              )}
+              <span
+                className="min-w-0 truncate font-mono"
+                data-hint={pr.head.ref + " → " + pr.base.ref}
+              >
+                {pr.head.ref} → {pr.base.ref}
+              </span>
+            </span>
+          }
+        />
+        <div className="flex flex-wrap items-center gap-3">
+          <SegmentedControl
+            groupLabel="PR 内容"
+            value={tab}
+            options={detailTabs.map((item) => ({
+              ...item,
+              id: id + "-" + item.value + "-tab",
+              panelId: id + "-" + item.value + "-panel",
+            }))}
+            onChange={selectTab}
+            tabs
+          />
+          {pr.additions !== undefined && pr.deletions !== undefined && (
+            <span className="text-ui-sm">
+              <GitLineTotals added={pr.additions} removed={pr.deletions} />
+            </span>
+          )}
+        </div>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden @[46rem]:grid @[46rem]:grid-cols-[minmax(0,1fr)_clamp(15rem,30%,21rem)]">
+        <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+          <div
+            id={id + "-overview-panel"}
+            role="tabpanel"
+            aria-labelledby={id + "-overview-tab"}
+            hidden={tab !== "overview"}
+            className="h-full overflow-auto"
+          >
+            {tab === "overview" && (
+              <GithubPullSummary
+                repository={repository}
+                pr={pr}
+                read={read}
+                openExternal={workbench.openExternal}
+              />
+            )}
+          </div>
+          <div
+            id={id + "-files-panel"}
+            role="tabpanel"
+            aria-labelledby={id + "-files-tab"}
+            hidden={tab !== "files"}
+            className="h-full"
+          >
+            <GithubReviewResource
+              load={loadFiles}
+              loadingLabel="正在读取文件变更…"
+            >
+              {(page) => (
+                <GithubPullFiles
+                  key={pr.head.sha + ":" + (reveal?.attempt ?? 0)}
+                  page={page}
+                  repository={repository}
+                  number={number}
+                  revision={pr.head.sha}
+                  total={pr.changed_files}
+                  viewedFiles={viewedFiles}
+                  revealComment={reveal?.anchor}
+                  notes={locations}
+                  onFocusNote={focusNote}
+                />
+              )}
+            </GithubReviewResource>
+          </div>
+        </div>
+        <GithubPullNotes
+          key={scopeKey}
+          drafts={drafts}
+          scope={scope}
+          review={review}
+          publishing={publishing}
+          comments={comments}
+          isLoading={published?.attempt !== attempt}
+          error={published?.attempt === attempt ? published.error : undefined}
+          retry={() => setAttempt((previous) => previous + 1)}
+          isOpen={pr.state === "open"}
+          selected={selected}
+          onReveal={revealLocation}
+          onPublished={(comment) => {
+            setJustPublished((previous) => [...previous, comment]);
+            focusNote("remote-" + comment.id);
+            setAttempt((previous) => previous + 1);
+          }}
+          openExternal={workbench.openExternal}
+        />
+      </div>
+      {onReview && (
+        <form
+          onSubmit={askAboutPr}
+          className="shrink-0 border-t border-line bg-base px-4 py-2"
+        >
+          <div className="mx-auto flex max-w-3xl items-center gap-2">
+            <input
+              aria-label="就此 PR 提问"
+              className={settingsInputClass}
+              value={question}
+              placeholder="就此 PR 提问"
+              onChange={(event) => setQuestion(event.target.value)}
+            />
+            <ActionButton
+              type="submit"
+              tone="secondary"
+              size="compact"
+              className="shrink-0"
+              disabled={isOpening || !question.trim()}
+            >
+              带入会话
+            </ActionButton>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}

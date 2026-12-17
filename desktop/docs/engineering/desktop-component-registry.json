@@ -317,6 +317,13 @@
       "registerDocumentPaths/pathResolvers/\"documents-html-source\"/Icon → shared/ui/icons.tsx#FileIcon"
     ]
   },
+  "plugins/git/ui/CodeReview.tsx": {
+    "definitions": {
+      "导航与列表": ["CodeReviewSidebar"],
+      "布局与操纵": ["CodeReviewWorkArea"]
+    },
+    "targets": []
+  },
   "plugins/git/ui/GitDiffView.tsx": {
     "definitions": {
       "内容与专用绘制": ["GitDiffView"]
@@ -325,7 +332,7 @@
   },
   "plugins/git/ui/GitLineStats.tsx": {
     "definitions": {
-      "布局与操纵": ["GitLineStats"]
+      "布局与操纵": ["GitLineStats", "GitLineTotals"]
     },
     "targets": []
   },
@@ -343,11 +350,61 @@
     },
     "targets": []
   },
+  "plugins/git/ui/GithubPullChecks.tsx": {
+    "definitions": {
+      "状态与统计": ["GithubPullChecks"]
+    },
+    "targets": []
+  },
+  "plugins/git/ui/GithubPullFiles.tsx": {
+    "definitions": {
+      "内容与专用绘制": ["GithubPullFiles"]
+    },
+    "targets": []
+  },
+  "plugins/git/ui/GithubPullRequestReview.tsx": {
+    "definitions": {
+      "内容与专用绘制": ["GithubPullRequestReview", "GithubPullReviewContent"]
+    },
+    "targets": []
+  },
+  "plugins/git/ui/GithubPullNotes.tsx": {
+    "definitions": {
+      "内容与专用绘制": ["GithubDraftCard", "GithubPullNotes"]
+    },
+    "targets": []
+  },
+  "plugins/git/ui/GithubPullRequestList.tsx": {
+    "definitions": {
+      "导航与列表": ["GithubPullRequestList"]
+    },
+    "targets": []
+  },
+  "plugins/git/ui/GithubPullSummary.tsx": {
+    "definitions": {
+      "内容与专用绘制": ["GithubPullActivity", "GithubPullSummary"]
+    },
+    "targets": []
+  },
+  "plugins/git/ui/GithubReviewResource.tsx": {
+    "definitions": {
+      "状态与统计": ["GithubReviewResource"]
+    },
+    "targets": []
+  },
   "plugins/git/ui/workbench.tsx": {
     "definitions": {
-      "布局与操纵": ["gitPanels/\"diff\"/View", "gitPanels/\"git\"/View"]
+      "布局与操纵": [
+        "apply/gitWorkspaceActivity/sidebar/\"code-review\"/View",
+        "apply/gitWorkspaceActivity/sidebar/\"code-review\"/WorkArea",
+        "gitPanels/\"diff\"/View",
+        "gitPanels/\"git\"/View"
+      ]
     },
     "targets": [
+      "apply/gitWorkspaceActivity/sidebar/\"code-review\"/Icon → shared/ui/icons.tsx#GitBranchIcon",
+      "apply/gitWorkspaceActivity/sidebar/\"code-review\"/View → (inline)",
+      "apply/gitWorkspaceActivity/sidebar/\"code-review\"/WorkArea → (inline)",
       "apply/panels → plugins/git/ui/workbench.tsx#apply/panel",
       "gitPanels/\"diff\"/View → (inline)",
       "gitPanels/\"git\"/Icon → shared/ui/icons.tsx#FileDiffIcon",

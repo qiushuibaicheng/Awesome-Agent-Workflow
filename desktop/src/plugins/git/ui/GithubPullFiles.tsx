@@ -1,0 +1,264 @@
+import { useMemo, useState } from "react";
+import { pathName } from "../../../shared/panelPaths.ts";
+import { ActionButton, Badge, Listbox } from "../../../shared/ui/controls.tsx";
+import { EmptyState } from "../../../shared/ui/EmptyState.tsx";
+import { IconButton } from "../../../shared/ui/IconButton.tsx";
+import { PageFilterSearch } from "../../../shared/ui/PageFilterControls.tsx";
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  FileDiffIcon,
+  MessageCircleIcon,
+} from "../../../shared/ui/icons.tsx";
+import type {
+  GithubPage,
+  GithubPullFile,
+  GithubRepository,
+} from "../review/githubPullRequests.ts";
+import type { GithubViewedFiles } from "../review/viewedFiles.ts";
+import { reviewModel } from "../review/review.ts";
+import { GitReviewDiff } from "./GitReviewDiff.tsx";
+import { GitLineTotals } from "./GitLineStats.tsx";
+import type { GithubNoteLocation } from "./GithubPullNotes.tsx";
+
+export function GithubPullFiles({
+  page,
+  repository,
+  number,
+  revision,
+  total,
+  viewedFiles,
+  revealComment,
+  notes,
+  onFocusNote,
+}: {
+  page: GithubPage<GithubPullFile>;
+  repository: GithubRepository;
+  number: number;
+  revision: string;
+  total?: number;
+  viewedFiles: GithubViewedFiles;
+  revealComment?: GithubNoteLocation;
+  notes: readonly GithubNoteLocation[];
+  onFocusNote: (key: string) => void;
+}) {
+  const [selectedPath, select] = useState(revealComment?.path);
+  const [query, setQuery] = useState("");
+  const [saveError, setSaveError] = useState(false);
+  const [viewed, setViewed] = useState<ReadonlySet<string>>(
+    () => new Set(viewedFiles.read(repository, number, revision)),
+  );
+  const needle = query.trim().toLowerCase();
+  const visible = useMemo(
+    () =>
+      needle
+        ? page.items.filter(
+            (item) =>
+              item.filename.toLowerCase().includes(needle) ||
+              item.previous_filename?.toLowerCase().includes(needle),
+          )
+        : page.items,
+    [needle, page.items],
+  );
+  const index = Math.max(
+    0,
+    visible.findIndex((item) => item.filename === selectedPath),
+  );
+  const file = visible[index];
+  const patch = file?.patch;
+  const model = useMemo(
+    () => (patch ? reviewModel({ patch, notice: null }) : null),
+    [patch],
+  );
+  const line =
+    file?.filename === revealComment?.path ? revealComment?.line : undefined;
+  const location = useMemo(
+    () =>
+      line == null
+        ? undefined
+        : {
+            first: line,
+            last: line,
+            side:
+              revealComment?.side === "LEFT"
+                ? ("old" as const)
+                : ("new" as const),
+          },
+    [line, revealComment?.side],
+  );
+  const locations = useMemo(() => {
+    const result = new Map<string, string>();
+    for (const note of notes) {
+      const key = note.side + ":" + note.line;
+      if (note.path === file?.filename && !result.has(key))
+        result.set(key, note.key);
+    }
+    return result;
+  }, [notes, file?.filename]);
+  const isRevealUnavailable =
+    selectedPath === revealComment?.path &&
+    revealComment &&
+    !needle &&
+    (file?.filename !== revealComment.path ||
+      (location &&
+        !model?.rows.some(
+          (row) =>
+            (location.side === "old" ? row.old : row.next) === location.first,
+        )));
+  const hasViewed = file !== undefined && viewed.has(file.filename);
+  const viewedCount = page.items.filter((item) =>
+    viewed.has(item.filename),
+  ).length;
+  const fileCount = total ?? page.items.length;
+
+  if (!page.items.length)
+    return <EmptyState icon={<FileDiffIcon />} title="没有文件变更" />;
+
+  function toggleViewed(path: string) {
+    const next = new Set(viewed);
+    if (!next.delete(path)) next.add(path);
+    try {
+      viewedFiles.save(repository, number, revision, [...next]);
+      setViewed(next);
+      setSaveError(false);
+    } catch {
+      setSaveError(true);
+    }
+  }
+
+  return (
+    <section
+      aria-label="文件差异"
+      className="flex h-full min-h-0 min-w-0 flex-col bg-base"
+    >
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+        <Badge tone={viewedCount === fileCount ? "ok" : "neutral"}>
+          {viewedCount}/{fileCount} 已阅
+        </Badge>
+        <PageFilterSearch
+          label="筛选变更文件"
+          placeholder="按文件路径筛选"
+          className="min-w-28 flex-1"
+          compact
+          value={query}
+          onChange={setQuery}
+        />
+        {!!visible.length && (
+          <div className="min-w-28 flex-1">
+            <Listbox
+              label="变更文件"
+              value={file?.filename ?? ""}
+              options={visible.map((item) => ({
+                value: item.filename,
+                label: pathName(item.filename),
+                description: item.filename,
+              }))}
+              onChange={select}
+            />
+          </div>
+        )}
+      </div>
+      {page.hasMore && (
+        <p className="px-3 py-1 text-ui-caption text-ink-mute">
+          当前加载前 100 个文件，可在 GitHub 查看全部。
+        </p>
+      )}
+      {file ? (
+        <>
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+            <span
+              className="min-w-0 flex-1 truncate text-ui-sm font-mono"
+              data-hint={file.filename}
+            >
+              {file.previous_filename ? file.previous_filename + " → " : ""}
+              {file.filename}
+            </span>
+            <GitLineTotals added={file.additions} removed={file.deletions} />
+            <ActionButton
+              tone="secondary"
+              size="compact"
+              aria-pressed={hasViewed}
+              data-hint="已阅进度保存在此设备"
+              onClick={() => toggleViewed(file.filename)}
+              leadingIcon={
+                hasViewed ? (
+                  <CheckIcon className="ui-icon-14 text-ok-ink" />
+                ) : undefined
+              }
+            >
+              {hasViewed ? "已阅" : "标记已阅"}
+            </ActionButton>
+            <IconButton
+              aria-label="上一文件"
+              data-hint="上一文件"
+              disabled={index === 0}
+              onClick={() => select(visible[index - 1]?.filename)}
+            >
+              <ChevronRightIcon className="ui-icon-16 rotate-180" />
+            </IconButton>
+            <IconButton
+              aria-label="下一文件"
+              data-hint="下一文件"
+              disabled={index + 1 >= visible.length}
+              onClick={() => select(visible[index + 1]?.filename)}
+            >
+              <ChevronRightIcon className="ui-icon-16" />
+            </IconButton>
+          </div>
+          {saveError && (
+            <p role="alert" className="px-3 py-2 text-ui-sm text-danger-ink">
+              无法保存已阅进度，请重试。
+            </p>
+          )}
+          {isRevealUnavailable && (
+            <p role="status" className="px-3 py-2 text-ui-sm text-warn-ink">
+              当前补丁未包含批注对应的位置。
+            </p>
+          )}
+          <div className="min-h-0 flex-1 overflow-auto p-3">
+            {model ? (
+              <div className="overflow-hidden rounded-control border border-line">
+                <GitReviewDiff
+                  key={file.filename}
+                  model={model}
+                  location={location}
+                  lineAction={
+                    locations.size
+                      ? (side, number) => {
+                          const key = locations.get(
+                            (side === "old" ? "LEFT" : "RIGHT") + ":" + number,
+                          );
+                          return (
+                            key && (
+                              <IconButton
+                                aria-label={"查看第 " + number + " 行批注"}
+                                data-hint="查看批注"
+                                iconSize="compact"
+                                onClick={() => onFocusNote(key)}
+                              >
+                                <MessageCircleIcon className="ui-icon-14 text-brand" />
+                              </IconButton>
+                            )
+                          );
+                        }
+                      : undefined
+                  }
+                />
+              </div>
+            ) : (
+              <EmptyState
+                title="没有可显示的文本差异"
+                description="GitHub 未返回该文件的文本补丁，可打开原 PR 查看。"
+              />
+            )}
+          </div>
+        </>
+      ) : (
+        <EmptyState
+          title="没有匹配的文件"
+          description="试试文件名或路径的一部分。"
+        />
+      )}
+    </section>
+  );
+}

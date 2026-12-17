@@ -55,6 +55,13 @@
     "专用渲染依赖 · @codemirror/search",
     "专用渲染依赖 · @codemirror/view"
   ],
+  "plugins/git/ui/GithubPullNotes.tsx": [
+    "GithubDraftCard · <input>",
+    "GithubDraftCard · <textarea>"
+  ],
+  "plugins/git/ui/GithubPullRequestReview.tsx": [
+    "GithubPullReviewContent · <input>"
+  ],
   "plugins/mcp/ui/McpEditor.tsx": [
     "HeadersEditor · <input>",
     "HeadersEditor · <input>",

@@ -414,6 +414,13 @@ it("keeps plugin names and dependency relations aligned with their production ow
     ],
     [
       "git",
+      "可选：审查账号",
+      "account",
+      "src/plugins/git/ui/workbench.tsx",
+      'ctx.inject(["account"]',
+    ],
+    [
+      "git",
       "可选：工作区活动刷新",
       "project",
       "src/plugins/git/ui/workbench.tsx",
@@ -611,9 +618,16 @@ it("keeps plugin names and dependency relations aligned with their production ow
       "task-board",
       "scheduled-tasks",
       "plugin-management",
+      "code-review",
     ]);
     expect(rail.filter(({ WorkArea }) => WorkArea).map(({ id }) => id)).toEqual(
-      ["workflow", "task-board", "scheduled-tasks", "plugin-management"],
+      [
+        "workflow",
+        "task-board",
+        "scheduled-tasks",
+        "plugin-management",
+        "code-review",
+      ],
     );
     expect(
       view.sidebar.filter((entry) => entry.default).map(({ id }) => id),
