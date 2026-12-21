@@ -18,6 +18,7 @@ export interface GithubReviewText {
 
 export interface GithubDraft extends GithubReviewAnchor, GithubReviewText {
   readonly id: string;
+  readonly source?: "ai";
   readonly state: "pending" | "skipped" | "published";
 }
 
@@ -57,7 +58,7 @@ export function displayReviewBody(comment: GithubReviewComment) {
   );
 }
 
-function isReviewText(value: unknown): value is GithubReviewText {
+export function isReviewText(value: unknown): value is GithubReviewText {
   return (
     typeof value === "object" &&
     value !== null &&
@@ -68,7 +69,7 @@ function isReviewText(value: unknown): value is GithubReviewText {
   );
 }
 
-function isReviewAnchor(value: object): value is GithubReviewAnchor {
+export function isReviewAnchor(value: object): value is GithubReviewAnchor {
   return (
     "path" in value &&
     typeof value.path === "string" &&

@@ -57,7 +57,6 @@ const snapshot: GitSnapshot = {
 };
 const gitState = { data: snapshot, loading: false };
 const git: GitService = {
-  githubViewedFiles: { read: () => [], save: () => {} },
   reviewRailWidth: 200,
   setReviewRailWidth: () => {},
   status: () => Promise.resolve(snapshot),

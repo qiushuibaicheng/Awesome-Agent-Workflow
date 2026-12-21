@@ -23,10 +23,18 @@ $env:AAW_CODEHUB_MOCK_FAIL = 'yellow'
 try { npm run codehub:demo } finally { Remove-Item Env:AAW_CODEHUB_MOCK_FAIL }
 ```
 
+## AI 检视
+
+在「待检视」点「选择」，勾选 #7400 和 #1832 后开始检视。仅这两项应出现结果，另一站点「已创建」的 #7400 不受影响。点「AI 检视全部」覆盖当前加载的四项，检视中可点「停止」。同一版本再次检视不会重复添加同一行的 AI 建议。检视不会向 CodeHub 发帖。
+
+独立联调页和浏览器测试用固定的「模拟建议」验证流程。完整工作台只模拟 CodeHub CLI，检视会把文本差异交给当前配置的 Agent，实际建议取决于模型输出。未配置可用 Agent 时会显示失败原因。
+
+在开发工作台修改检视服务后，如果界面提示服务仍是旧版，请先确认没有运行中的任务、保存编辑内容，再按 Ctrl + R 重新加载窗口。开发模式下界面可热更新，已注册的 Git 服务会保留到窗口重新加载。用一条模拟请求确认出现「停止」和最终结果，再验证「AI 检视全部」。
+
 ## 自动化回归
 
 ```powershell
-npx vitest run tests/plugins/git/codehub.test.ts
+npx vitest run tests/plugins/git/codehub.test.ts tests/plugins/git/assist.test.ts
 npm run test:visual -- codehubReview
 Push-Location src-tauri
 try { cargo test codehub } finally { Pop-Location }
@@ -34,4 +42,4 @@ try { cargo test codehub } finally { Pop-Location }
 
 前端单测覆盖参数、字段解析、站点降级、账号与版本变化、超时后防重复发布。Playwright 从审查组件调用独立 Node 子进程。Rust 测试覆盖原生进程、Windows 启动器、多行正文、凭据脱敏和讨论回读。要串起三层，请使用独立 Tauri 窗口。
 
-模拟样本依据任务文档构造。真实 CLI 可用后，先用只读操作核对用户、项目、个人待办、详情、差异和讨论的 JSON。若格式有差异，在 `src/plugins/git/codehub/parse.ts` 补充映射和脱敏回归样本。写入验证请使用专门的测试请求。批量一键审查按任务约定暂不支持。
+模拟样本依据任务文档构造。真实 CLI 可用后，先用只读操作核对用户、项目、个人待办、详情、差异和讨论的 JSON。若格式有差异，在 `src/plugins/git/codehub/parse.ts` 补充映射和脱敏回归样本。写入验证请使用专门的测试请求。

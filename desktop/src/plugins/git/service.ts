@@ -3,7 +3,6 @@ import type { GitHost } from "../host/types.ts";
 import type { GithubReviewWorkspace } from "./review/githubReviewWorkspace.ts";
 import type { LoadReviewInbox } from "./review/reviewGroups.ts";
 import type { GithubRepository } from "./review/codehubReview.ts";
-import type { GithubViewedFiles } from "./review/viewedFiles.ts";
 import type { GitReviewNavigation, ProjectGitQuery } from "./types.ts";
 
 import type {} from "cordis";
@@ -18,7 +17,6 @@ declare module "cordis" {
 export interface GitService extends Pick<GitHost, "status" | "diff"> {
   readonly cloneRepository?: GitReviewNavigation["cloneRepository"];
   readonly reviewRailWidth: number;
-  readonly githubViewedFiles: GithubViewedFiles;
   readonly codehub?: CodehubReviewService;
   readonly githubReview?: GithubReviewWorkspace;
   readonly reviewInbox?: LoadReviewInbox;

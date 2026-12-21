@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 test("CodeHub 跨站待办、分组排序、文件差异和批注往返", async ({ page }) => {
-  test.setTimeout(60000);
+  test.setTimeout(120000);
   const dir = await mkdtemp(join(tmpdir(), "aaw-codehub-pw-"));
   try {
     await page.exposeFunction(
@@ -38,7 +38,9 @@ test("CodeHub 跨站待办、分组排序、文件差异和批注往返", async 
     const sidebar = page.getByRole("navigation", { name: "审查分组" });
     const group = sidebar.getByRole("region", { name: "待检视" });
     const toggle = group.getByRole("button", { name: "待检视" });
-    await expect(group.getByRole("button")).toHaveCount(5, { timeout: 15000 });
+    await expect(group.getByRole("button", { name: /#\d+/ })).toHaveCount(4, {
+      timeout: 30000,
+    });
     for (const id of [7400, 1832, 723, 1663])
       await expect(group.getByText("#" + id, { exact: false })).toHaveCount(1);
     await expect(
@@ -46,7 +48,7 @@ test("CodeHub 跨站待办、分组排序、文件差异和批注往返", async 
     ).toHaveCount(0);
     await expect(sidebar.getByRole("combobox")).toHaveCount(0);
     await toggle.click();
-    await expect(group.getByRole("button")).toHaveCount(1);
+    await expect(group.getByRole("button", { name: /#\d+/ })).toHaveCount(0);
     await toggle.click();
     await toggle.dragTo(sidebar.getByRole("button", { name: "待合并" }));
     await expect(sidebar.getByRole("region").first()).toHaveAccessibleName(
@@ -74,10 +76,13 @@ test("CodeHub 跨站待办、分组排序、文件差异和批注往返", async 
     await expect(source).toHaveCount(0);
     await docs.click();
     await expect(docs).toHaveAttribute("aria-current", "true");
-    await page.getByRole("button", { name: "标记已阅" }).click();
+    await expect(page.getByText(/已阅/)).toHaveCount(0);
     await expect(
-      tree.getByRole("button", { name: "docs/review.md，已阅" }),
-    ).toBeVisible();
+      page.getByRole("button", { name: "在会话中审查" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("textbox", { name: "就此请求提问" }),
+    ).toHaveCount(0);
     await page.getByRole("button", { name: "上一文件" }).click();
     await expect(folder).toHaveAttribute("aria-expanded", "true");
     await expect(source).toHaveAttribute("aria-current", "true");
@@ -139,6 +144,46 @@ test("CodeHub 跨站待办、分组排序、文件差异和批注往返", async 
     await group.getByRole("button", { name: /#1832/ }).click();
     await expect(card).toHaveCount(1);
     await expect(reply).toHaveCount(1);
+
+    const all = group.getByRole("button", { name: "AI 检视全部" });
+    await expect(
+      sidebar.getByRole("button", { name: "AI 检视全部" }),
+    ).toHaveCount(1);
+    await group.getByRole("button", { name: "选择", exact: true }).click();
+    const run = group.getByRole("button", { name: /检视所选/ });
+    await expect(run).toBeDisabled();
+    const selectAll = group.getByRole("checkbox", { name: "全选" });
+    await selectAll.press("Space");
+    await expect(run).toHaveText("检视所选 (4)");
+    await selectAll.press("Space");
+    for (const id of [7400, 1832]) {
+      await group
+        .getByRole("checkbox", { name: new RegExp("#" + id) })
+        .press("Space");
+    }
+    await expect(run).toHaveText("检视所选 (2)");
+    await run.click();
+    await expect(group.getByText("检视完成 · 2 项成功")).toBeVisible({
+      timeout: 30000,
+    });
+    await expect(group.getByText(/新增 1 条建议/)).toHaveCount(2);
+    await expect(local.getByText("AI 建议")).toBeVisible();
+    await expect(remote.getByText(/模拟建议/)).toHaveCount(0);
+    await expect(
+      sidebar.getByRole("region", { name: "已创建" }).getByText(/条本地建议/),
+    ).toHaveCount(0);
+    await group.getByRole("button", { name: /#723/ }).click();
+    await expect(local.getByText("AI 建议")).toHaveCount(0);
+    await all.click();
+    await expect(group.getByText("检视完成 · 4 项成功")).toBeVisible({
+      timeout: 45000,
+    });
+    await expect(group.getByText(/无新增建议/)).toHaveCount(2);
+    await expect(local.getByText("AI 建议")).toHaveCount(1);
+    await expect(remote.getByText(/模拟建议/)).toHaveCount(0);
+    await group.getByRole("button", { name: "收起检视结果" }).click();
+    await expect(group.getByText(/检视完成/)).toHaveCount(0);
+    await expect(local.getByText("AI 建议")).toHaveCount(1);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

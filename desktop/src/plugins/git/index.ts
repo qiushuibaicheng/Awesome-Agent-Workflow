@@ -29,7 +29,6 @@ export function apply(ctx: Context): void {
       return git.reviewRailWidth;
     },
     setReviewRailWidth: git.setReviewRailWidth,
-    githubViewedFiles: git.githubViewedFiles,
     status: (project) => git.status(project),
     diff: (project, change) => git.diff(project, change),
     query: git.query,

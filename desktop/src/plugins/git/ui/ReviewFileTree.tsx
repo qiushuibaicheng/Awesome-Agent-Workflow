@@ -6,21 +6,19 @@ import {
   TreeBranch,
   treeChevronClass,
 } from "../../../shared/ui/TreeMotion.tsx";
-import { CheckIcon, ChevronRightIcon } from "../../../shared/ui/icons.tsx";
+import { ChevronRightIcon } from "../../../shared/ui/icons.tsx";
 import type { ReviewFolder } from "../review/fileTree.ts";
 import { GitLineTotals } from "./GitLineStats.tsx";
 
 export function ReviewFileTree({
   root,
   activePath,
-  viewed,
   collapsed,
   onToggle,
   onSelect,
 }: {
   root: ReviewFolder;
   activePath: string;
-  viewed: ReadonlySet<string>;
   collapsed: ReadonlySet<string>;
   onToggle: (path: string) => void;
   onSelect: (path: string) => void;
@@ -66,14 +64,13 @@ export function ReviewFileTree({
         {parent.files.map((file) => {
           const path = file.filename;
           const isActive = path === activePath;
-          const isViewed = viewed.has(path);
           return (
             <NavigationRow
               key={path}
               ref={isActive ? current : undefined}
               layout="tree"
               aria-current={isActive ? "true" : undefined}
-              aria-label={path + (isViewed ? "，已阅" : "")}
+              aria-label={path}
               data-hint={
                 file.previous_filename
                   ? file.previous_filename + " → " + path
@@ -81,24 +78,14 @@ export function ReviewFileTree({
               }
               onClick={() => onSelect(path)}
             >
-              <FileEntryLabel
-                name={pathName(path)}
-                nameClassName={isViewed && !isActive ? "text-ink-mute" : ""}
-              />
-              {isViewed ? (
-                <CheckIcon
-                  aria-hidden="true"
-                  className="ui-icon-14 shrink-0 text-ok-ink"
-                />
-              ) : (
-                (file.additions > 0 || file.deletions > 0) && (
-                  <span className="text-ui-caption">
-                    <GitLineTotals
-                      added={file.additions}
-                      removed={file.deletions}
-                    />
-                  </span>
-                )
+              <FileEntryLabel name={pathName(path)} />
+              {(file.additions > 0 || file.deletions > 0) && (
+                <span className="text-ui-caption">
+                  <GitLineTotals
+                    added={file.additions}
+                    removed={file.deletions}
+                  />
+                </span>
               )}
             </NavigationRow>
           );

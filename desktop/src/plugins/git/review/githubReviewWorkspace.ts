@@ -5,10 +5,20 @@ import {
   commentsOf,
   projectOf,
   readGithubPull,
-  type GithubRepository,
   type GithubRead,
 } from "./codehubReview.ts";
-import { createReviewGroupPreferences } from "./reviewGroups.ts";
+import {
+  inspectRequest,
+  inspectionKey,
+  mergeInspectionDrafts,
+  type InspectionAssistant,
+  type InspectionBatch,
+  type InspectionResult,
+} from "./inspection.ts";
+import {
+  createReviewGroupPreferences,
+  type ReviewItem,
+} from "./reviewGroups.ts";
 import {
   createGithubDraftStorage,
   githubCommentBody,
@@ -25,10 +35,7 @@ interface ReviewSnapshot {
   readonly viewer: string | null;
   readonly teams: ReadonlySet<number> | null;
   readonly isConnecting: boolean;
-  readonly batch: {
-    readonly repository: string;
-    readonly label: string;
-  } | null;
+  readonly batch: InspectionBatch | null;
   readonly scopes: Readonly<Record<string, readonly GithubDraft[]>>;
   readonly publishing: Readonly<Record<string, true | undefined>>;
 }
@@ -77,24 +84,83 @@ export function createCodehubReviewWorkspace(
     if (expected && viewer !== expected)
       throw new Error("CodeHub 账号已变更，请刷新待办。");
   }
-  const run: (
-    repository: GithubRepository,
-    cwd: string,
-    toolPaths: object,
-  ) => Promise<{
-    completed: number;
-    generated: number;
-    failures: string[];
-  }> = () =>
-    Promise.resolve({
-      completed: 0,
-      generated: 0,
-      failures: ["CodeHub 暂不支持批量一键审查"],
-    });
   const read: GithubRead = Object.assign(
     () => Promise.resolve(new Response(null, { status: 204 })),
     { codehub: cli },
   );
+  let active: AbortController | undefined;
+
+  function resetInspection() {
+    active?.abort();
+    active = undefined;
+    state.setState({ batch: null });
+  }
+
+  async function run(
+    items: readonly ReviewItem[],
+    assist: InspectionAssistant,
+  ) {
+    const viewer = state.getState().viewer;
+    if (!viewer || active || !items.length || lifetime.signal.aborted) return;
+    const queue = new Map(items.map((item) => [inspectionKey(item), item]));
+    const controller = new AbortController();
+    active = controller;
+    const { signal } = controller;
+    const results: Record<string, InspectionResult> = {};
+    const report = (phase: InspectionBatch["phase"]) => {
+      if (active === controller)
+        state.setState({
+          batch: { phase, total: queue.size, results: { ...results } },
+        });
+    };
+    try {
+      for (const [key, item] of queue) {
+        if (signal.aborted) break;
+        results[key] = { state: "running" };
+        report("running");
+        try {
+          await verifyViewer(viewer);
+          signal.throwIfAborted();
+          const { revision, suggestions, skipped } = await inspectRequest(
+            item,
+            read,
+            assist,
+            signal,
+          );
+          await verifyViewer(viewer);
+          signal.throwIfAborted();
+          const scope = {
+            viewer,
+            repository: item.repository,
+            number: item.number,
+            revision,
+          };
+          const before = get(scope);
+          const next = mergeInspectionDrafts(before, suggestions);
+          const generated = next.length - before.length;
+          if (generated) save(scope, next);
+          results[key] = { state: "done", generated, skipped, revision };
+        } catch (cause) {
+          if (signal.aborted) {
+            delete results[key];
+            break;
+          }
+          results[key] = {
+            state: "failed",
+            message:
+              cause instanceof Error ? cause.message : "检视失败，请重试。",
+          };
+          if (state.getState().viewer !== viewer) {
+            controller.abort();
+            break;
+          }
+        }
+      }
+    } finally {
+      report(signal.aborted ? "stopped" : "done");
+      if (active === controller) active = undefined;
+    }
+  }
   function validate(input: GithubReviewText) {
     const title = input.title.trim(),
       body = input.body.trim();
@@ -241,7 +307,12 @@ export function createCodehubReviewWorkspace(
       );
     },
     run,
+    cancelInspection(this: void) {
+      active?.abort();
+    },
+    resetInspection,
     dispose() {
+      resetInspection();
       lifetime.abort();
     },
   };

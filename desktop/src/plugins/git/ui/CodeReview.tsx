@@ -9,6 +9,7 @@ import type {
   ProjectAnnotationEditor,
   ProjectWorkspace,
 } from "../../project/service.ts";
+import type { InspectionAssistant } from "../review/inspection.ts";
 import type { GitService } from "../service.ts";
 import {
   githubRepoKey,
@@ -22,8 +23,7 @@ export interface CodeReviewProjectBinding {
   readonly watch?: ProjectWorkspace["subscribeWorkspaceActivity"];
   readonly scope?: ToolProjectSource;
   readonly annotationEditor?: ProjectAnnotationEditor;
-  readonly toolPaths?: () => object;
-  readonly startReview?: (project: string, prompt: string) => Promise<void>;
+  readonly assist?: InspectionAssistant;
 }
 
 export type CodeReviewSelection =
@@ -58,6 +58,7 @@ export function CodeReviewSidebar({
         key={accountId}
         accountId={accountId}
         inbox={git.reviewInbox}
+        assist={activity?.assist}
         review={git.githubReview}
         selected={
           target.kind === "github" && project === target.project
@@ -66,7 +67,12 @@ export function CodeReviewSidebar({
         }
         onSelect={({ repository, number }) =>
           selection.setState(
-            { kind: "github", repository, number, project },
+            {
+              kind: "github",
+              repository,
+              number,
+              project,
+            },
             true,
           )
         }
@@ -80,15 +86,10 @@ export function CodeReviewWorkArea({
   git,
   workbench,
   selection,
-  binding,
 }: ReviewViewProps & {
   workbench: Pick<WorkbenchService, "openExternal" | "showToast">;
 }) {
   const target = useStore(selection, (value) => value);
-  const startReview = useRegisteredSnapshot(
-    binding,
-    (state) => state?.startReview,
-  );
   if (target.kind === "github" && target.project === project) {
     return (
       <GithubPullRequestReview
@@ -96,13 +97,7 @@ export function CodeReviewWorkArea({
         repository={target.repository}
         number={target.number}
         workbench={workbench}
-        viewedFiles={git.githubViewedFiles}
         review={git.githubReview}
-        onReview={
-          project && startReview
-            ? (prompt) => startReview(project, prompt)
-            : undefined
-        }
       />
     );
   }

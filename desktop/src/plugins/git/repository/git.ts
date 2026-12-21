@@ -4,7 +4,6 @@ import { reviewRailStorageKey, reviewRailWidths } from "../config.ts";
 import { pathKey } from "../../../shared/panelPaths.ts";
 import { clampWidth, readColumnWidth, saveColumnWidth } from "../../../shared/ui/controls/columnWidth.ts";
 import { createProjectGitQuery } from "./projectQuery.ts";
-import { createGithubViewedFiles } from "../review/viewedFiles.ts";
 
 export function createGitService(
   host: GitHost,
@@ -43,7 +42,6 @@ export function createGitService(
       railWidth = clampWidth(width, min, max);
       saveColumnWidth(storage, reviewRailStorageKey, railWidth);
     },
-    githubViewedFiles: createGithubViewedFiles(storage),
     status: (project) => read(() => host.status(project)),
     diff(project,change){
       if(disposed)return Promise.reject(new Error("Git service is disposed"))

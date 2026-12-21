@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type FormEvent,
 } from "react";
 import type { WorkbenchService } from "../../workbench/service.ts";
 import { useRegisteredSnapshot } from "../../../shared/state/useRegisteredSnapshot.ts";
@@ -14,7 +13,6 @@ import { CopyButton } from "../../../shared/ui/CopyButton.tsx";
 import { SegmentedControl } from "../../../shared/ui/controls/SegmentedControl.tsx";
 import { GitBranchIcon } from "../../../shared/ui/icons.tsx";
 import { PageHeader } from "../../../shared/ui/PageHeader.tsx";
-import { settingsInputClass } from "../../../shared/ui/inputStyles.ts";
 import { formatLastOpened } from "../../../shared/workspaceText.ts";
 import {
   listGithubPullFiles,
@@ -32,7 +30,6 @@ import {
   type GithubDraft,
 } from "../review/githubReviewDrafts.ts";
 import type { GithubReviewWorkspace } from "../review/githubReviewWorkspace.ts";
-import type { GithubViewedFiles } from "../review/viewedFiles.ts";
 import { GithubReviewResource } from "./GithubReviewResource.tsx";
 import { GithubPullFiles } from "./GithubPullFiles.tsx";
 import { GithubPullSummary } from "./GithubPullSummary.tsx";
@@ -53,9 +50,7 @@ interface ReviewProps {
   repository: GithubRepository;
   number: number;
   workbench: Pick<WorkbenchService, "openExternal" | "showToast">;
-  viewedFiles: GithubViewedFiles;
   review?: GithubReviewWorkspace;
-  onReview?: (prompt: string) => Promise<void>;
 }
 
 export function GithubPullRequestReview(props: ReviewProps) {
@@ -85,9 +80,7 @@ function GithubPullReviewContent({
   repository,
   number,
   workbench,
-  viewedFiles,
   review,
-  onReview,
   pr,
   viewer,
   read,
@@ -99,8 +92,6 @@ function GithubPullReviewContent({
   const id = useId();
   const root = useRef<HTMLElement>(null);
   const [tab, selectTab] = useState<DetailTab>("files");
-  const [question, setQuestion] = useState("");
-  const [isOpening, setIsOpening] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [reveal, setReveal] = useState<{
     anchor: GithubNoteLocation;
@@ -214,35 +205,6 @@ function GithubPullReviewContent({
     });
   }
 
-  async function openAgentSession(input?: string) {
-    if (!onReview || isOpening) return;
-    setIsOpening(true);
-    try {
-      await onReview(
-        [
-          input
-            ? "请根据这个 CodeHub 请求的实际差异回答问题。"
-            : "请审查这个 CodeHub 请求，仅分析并输出审查意见。",
-          "请求地址：" +
-            (url ?? repository.owner + "/" + repository.name + " #" + number),
-          "审查提交：" + pr.head.sha,
-          input
-            ? "问题：" + input
-            : "请按优先级列出变更引入的正确性问题或回归风险，给出文件、行号、依据和建议。",
-          "请勿修改代码或发布评论。",
-        ].join("\n"),
-      );
-    } finally {
-      setIsOpening(false);
-    }
-  }
-
-  function askAboutPr(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const input = question.trim();
-    if (input) void openAgentSession(input);
-  }
-
   const status = pr.merged
     ? "已合并"
     : pr.state === "closed"
@@ -275,16 +237,6 @@ function GithubPullReviewContent({
             </span>
           </div>
           <div className="flex items-center gap-2">
-            {onReview && (
-              <ActionButton
-                tone="ghost"
-                size="compact"
-                disabled={isOpening}
-                onClick={() => void openAgentSession()}
-              >
-                在会话中审查
-              </ActionButton>
-            )}
             {url && (
               <>
                 <CopyButton
@@ -384,11 +336,6 @@ function GithubPullReviewContent({
                 <GithubPullFiles
                   key={pr.head.sha + ":" + (reveal?.attempt ?? 0)}
                   page={page}
-                  repository={repository}
-                  number={number}
-                  revision={pr.head.sha}
-                  total={pr.changed_files}
-                  viewedFiles={viewedFiles}
                   revealComment={reveal?.anchor}
                   notes={locations}
                   onFocusNote={focusNote}
@@ -437,31 +384,6 @@ function GithubPullReviewContent({
           openExternal={workbench.openExternal}
         />
       </div>
-      {onReview && (
-        <form
-          onSubmit={askAboutPr}
-          className="shrink-0 border-t border-line bg-base px-4 py-2"
-        >
-          <div className="mx-auto flex max-w-3xl items-center gap-2">
-            <input
-              aria-label="就此请求提问"
-              className={settingsInputClass}
-              value={question}
-              placeholder="就此请求提问"
-              onChange={(event) => setQuestion(event.target.value)}
-            />
-            <ActionButton
-              type="submit"
-              tone="secondary"
-              size="compact"
-              className="shrink-0"
-              disabled={isOpening || !question.trim()}
-            >
-              带入会话
-            </ActionButton>
-          </div>
-        </form>
-      )}
     </section>
   );
 }

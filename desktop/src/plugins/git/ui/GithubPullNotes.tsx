@@ -332,6 +332,9 @@ function GithubDraftCard({
       >
         {pathName(draft.path)}:{draft.line}
       </TextLink>
+      {draft.source === "ai" && (
+        <span className="ml-2 text-ui-caption text-ink-mute">AI 建议</span>
+      )}
       {input ? (
         <form className="space-y-2 text-ui-sm" onSubmit={save}>
           <div className="space-y-1">

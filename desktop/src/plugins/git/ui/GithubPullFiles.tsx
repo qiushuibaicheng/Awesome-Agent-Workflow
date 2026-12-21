@@ -1,24 +1,17 @@
 import { useId, useMemo, useState } from "react";
 import { reviewFileTree } from "../review/fileTree.ts";
 import { ReviewFileTree } from "./ReviewFileTree.tsx";
-import { ActionButton, Badge } from "../../../shared/ui/controls.tsx";
 import { EmptyState } from "../../../shared/ui/EmptyState.tsx";
 import { IconButton } from "../../../shared/ui/IconButton.tsx";
 import { PageFilterSearch } from "../../../shared/ui/PageFilterControls.tsx";
 import {
-  CheckIcon,
   ChevronRightIcon,
   FileDiffIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   MessageCircleIcon,
 } from "../../../shared/ui/icons.tsx";
-import type {
-  GithubPage,
-  GithubPullFile,
-  GithubRepository,
-} from "../review/codehubReview.ts";
-import type { GithubViewedFiles } from "../review/viewedFiles.ts";
+import type { GithubPage, GithubPullFile } from "../review/codehubReview.ts";
 import { reviewModel } from "../review/review.ts";
 import { GitReviewDiff } from "./GitReviewDiff.tsx";
 import { GitLineTotals } from "./GitLineStats.tsx";
@@ -26,22 +19,12 @@ import type { GithubNoteLocation } from "./GithubPullNotes.tsx";
 
 export function GithubPullFiles({
   page,
-  repository,
-  number,
-  revision,
-  total,
-  viewedFiles,
   revealComment,
   notes,
   onFocusNote,
   onAddComment,
 }: {
   page: GithubPage<GithubPullFile>;
-  repository: GithubRepository;
-  number: number;
-  revision: string;
-  total?: number;
-  viewedFiles: GithubViewedFiles;
   revealComment?: GithubNoteLocation;
   notes: readonly GithubNoteLocation[];
   onAddComment?: (path: string, side: "old" | "new", line: number) => void;
@@ -49,10 +32,6 @@ export function GithubPullFiles({
 }) {
   const [selectedPath, select] = useState(revealComment?.path);
   const [query, setQuery] = useState("");
-  const [saveError, setSaveError] = useState(false);
-  const [viewed, setViewed] = useState<ReadonlySet<string>>(
-    () => new Set(viewedFiles.read(repository, number, revision)),
-  );
   const treeId = useId();
   const [isTreeOpen, setTreeOpen] = useState(true);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -118,26 +97,8 @@ export function GithubPullFiles({
           (row) =>
             (location.side === "old" ? row.old : row.next) === location.first,
         )));
-  const hasViewed = file !== undefined && viewed.has(file.filename);
-  const viewedCount = page.items.filter((item) =>
-    viewed.has(item.filename),
-  ).length;
-  const fileCount = total ?? page.items.length;
-
   if (!page.items.length)
     return <EmptyState icon={<FileDiffIcon />} title="没有文件变更" />;
-
-  function toggleViewed(path: string) {
-    const next = new Set(viewed);
-    if (!next.delete(path)) next.add(path);
-    try {
-      viewedFiles.save(repository, number, revision, [...next]);
-      setViewed(next);
-      setSaveError(false);
-    } catch {
-      setSaveError(true);
-    }
-  }
 
   return (
     <section
@@ -151,15 +112,9 @@ export function GithubPullFiles({
             aria-label="变更文件"
             className="flex min-h-0 min-w-0 shrink-0 flex-col border-b border-line bg-surface max-h-[40%] @[40rem]/files:max-h-none @[40rem]/files:w-[clamp(12rem,26%,17rem)] @[40rem]/files:border-r @[40rem]/files:border-b-0"
           >
-            <div className="flex shrink-0 items-center justify-between gap-1 px-3 pt-2 pb-1.5">
-              <h3 className="text-ui-sm font-semibold">变更文件</h3>
-              <Badge
-                compact
-                tone={viewedCount === fileCount ? "ok" : "neutral"}
-              >
-                {viewedCount}/{fileCount} 已阅
-              </Badge>
-            </div>
+            <h3 className="shrink-0 px-3 pt-2 pb-1.5 text-ui-sm font-semibold">
+              变更文件
+            </h3>
             <PageFilterSearch
               label="筛选变更文件"
               placeholder="按路径筛选"
@@ -175,7 +130,6 @@ export function GithubPullFiles({
               <ReviewFileTree
                 root={root}
                 activePath={file.filename}
-                viewed={viewed}
                 collapsed={collapsed}
                 onToggle={toggleFolder}
                 onSelect={selectFile}
@@ -216,20 +170,6 @@ export function GithubPullFiles({
                   added={file.additions}
                   removed={file.deletions}
                 />
-                <ActionButton
-                  tone="secondary"
-                  size="compact"
-                  aria-pressed={hasViewed}
-                  data-hint="已阅进度保存在此设备"
-                  onClick={() => toggleViewed(file.filename)}
-                  leadingIcon={
-                    hasViewed ? (
-                      <CheckIcon className="ui-icon-14 text-ok-ink" />
-                    ) : undefined
-                  }
-                >
-                  {hasViewed ? "已阅" : "标记已阅"}
-                </ActionButton>
                 <IconButton
                   aria-label="上一文件"
                   data-hint="上一文件"
@@ -247,14 +187,6 @@ export function GithubPullFiles({
                   <ChevronRightIcon className="ui-icon-16" />
                 </IconButton>
               </div>
-              {saveError && (
-                <p
-                  role="alert"
-                  className="px-3 py-2 text-ui-sm text-danger-ink"
-                >
-                  无法保存已阅进度，请重试。
-                </p>
-              )}
               {isRevealUnavailable && (
                 <p role="status" className="px-3 py-2 text-ui-sm text-warn-ink">
                   当前补丁未包含批注对应的位置。

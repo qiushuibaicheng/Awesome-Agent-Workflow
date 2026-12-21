@@ -416,7 +416,7 @@
   },
   "plugins/git/ui/GithubPullRequestList.tsx": {
     "definitions": {
-      "导航与列表": ["GithubPullRequestList"]
+      "导航与列表": ["GithubPullRequestList", "InspectionActions"]
     },
     "targets": []
   },

@@ -202,7 +202,6 @@ export function apply(ctx: Context): void {
   const activity = createStore<
     CodeReviewProjectBinding & {
       sessions?: ProjectService["sessions"];
-      assist?: ReturnType<typeof gitAssistant>;
       busy?: (path: string) => boolean;
     }
   >(() => ({}));
@@ -214,6 +213,7 @@ export function apply(ctx: Context): void {
         const sync = () => {
           const accountId = state.getState().currentUser?.id;
           if (activity.getState().accountId === accountId) return;
+          git.githubReview?.resetInspection();
           selection.setState({ kind: "idle" }, true);
           activity.setState({ accountId });
         };
@@ -221,6 +221,7 @@ export function apply(ctx: Context): void {
         sync();
         return () => {
           unsubscribe();
+          git.githubReview?.resetInspection();
           selection.setState({ kind: "idle" }, true);
           activity.setState({ accountId: undefined });
         };
@@ -331,31 +332,6 @@ export function apply(ctx: Context): void {
         watch: subscribeWorkspaceActivity,
         scope: scoped.project.projects.workspace,
         annotationEditor: scoped.project.drafts.annotationEditor,
-        toolPaths: () => scoped.project.projects.workspace.getState().toolPaths,
-        startReview: async (project, prompt) => {
-          try {
-            const started =
-              await scoped.project.sessions.startNewSession(project);
-            if (!started.ok) {
-              workbench.showToast({
-                message: started.reason,
-                variant: "warn",
-              });
-              return;
-            }
-            if (!scoped.project.drafts.composer.prefill(prompt))
-              workbench.showToast({
-                message: "审查草稿未能填入，请重新打开请求再试",
-                variant: "warn",
-              });
-          } catch (error) {
-            workbench.showToast({
-              message:
-                error instanceof Error ? error.message : "无法创建审查会话",
-              variant: "warn",
-            });
-          }
-        },
       });
       return () =>
         activity.setState({ accountId: activity.getState().accountId }, true);
