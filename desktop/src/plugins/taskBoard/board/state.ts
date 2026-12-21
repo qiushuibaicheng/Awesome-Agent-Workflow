@@ -7,6 +7,7 @@
  */
 import { createStore } from "zustand/vanilla";
 import { pathKey } from "../../../shared/panelPaths.ts";
+import type { TaskFollowUp } from "../types.ts";
 import {
   isDateKey,
   normalizeDates,
@@ -72,18 +73,19 @@ export interface BoardState {
   readonly view: BoardViewMode;
   readonly calendarMode: CalendarMode;
   readonly timelineScale: TimelineScale;
-  /** 事务助理抽屉是否展开及宽度（像素）。 */
-  readonly assistantOpen: boolean;
-  readonly assistantWidth?: number;
-  /** 事务助理最近修改的任务 ID（短暂高亮提示，不落盘）。 */
+  /** Supervisor 最近修改的任务 ID（短暂高亮提示，不落盘）。 */
   readonly highlightedIds: readonly string[];
+  /** 待办关联的跟进项（由 Supervisor 提供，不落盘）。 */
+  readonly followUps: Readonly<Record<string, TaskFollowUp>>;
+  /** Supervisor 接上了没有；没接上时它的对话和入口都不显示（不落盘）。 */
+  readonly hasSupervisor: boolean;
 }
 
 export type BoardViewMode = "board" | "calendar" | "timeline";
 export type CalendarMode = "month" | "week";
 export type TimelineScale = "day" | "week";
 
-/** 看板外观偏好：收起的列、列宽、视图与助理抽屉状态。 */
+/** 看板外观偏好：收起的列、列宽与视图。 */
 export type BoardView = Pick<
   BoardState,
   | "collapsed"
@@ -91,15 +93,7 @@ export type BoardView = Pick<
   | "view"
   | "calendarMode"
   | "timelineScale"
-  | "assistantOpen"
-  | "assistantWidth"
 >;
-
-export const assistantWidthBounds = {
-  default: 380,
-  min: 300,
-  max: 640,
-} as const;
 
 export const defaultView: BoardView = {
   collapsed: [],
@@ -107,8 +101,6 @@ export const defaultView: BoardView = {
   view: "board",
   calendarMode: "month",
   timelineScale: "day",
-  assistantOpen: false,
-  assistantWidth: undefined,
 };
 
 /** 列宽范围；卡片宽度另有上限，列拉宽时多排几张卡片而不是把卡片拉宽。 */
@@ -193,18 +185,6 @@ export function parseView(raw: string | null): BoardView {
             : [];
         }),
       ),
-      assistantOpen: value.assistantOpen === true,
-      assistantWidth:
-        typeof value.assistantWidth === "number" &&
-        Number.isFinite(value.assistantWidth)
-          ? Math.min(
-              assistantWidthBounds.max,
-              Math.max(
-                assistantWidthBounds.min,
-                Math.round(value.assistantWidth),
-              ),
-            )
-          : undefined,
     };
   } catch {
     return empty;
@@ -337,6 +317,8 @@ export function createBoard(deps: BoardDeps) {
     detail: null,
     sending: [],
     highlightedIds: [],
+    followUps: {},
+    hasSupervisor: false,
     ...defaultView,
   }));
   let writing: Promise<unknown> = Promise.resolve();
@@ -556,7 +538,7 @@ export function createBoard(deps: BoardDeps) {
           : task,
       );
     },
-    /** 整批恢复任务列表（事务助理批次撤销用）。 */
+    /** 整批恢复任务列表（Supervisor 批次撤销用）。 */
     restore(tasks: readonly BoardTask[]): Promise<void> {
       return commit(() => tasks);
     },

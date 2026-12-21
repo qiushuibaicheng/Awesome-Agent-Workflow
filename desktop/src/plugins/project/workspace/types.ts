@@ -39,6 +39,7 @@ export interface ConnectError {
 }
 
 export interface WorkspaceSnapshot {
+  readonly projectEditDisabled?: boolean;
   readonly recentWorkspaces: readonly WorkspaceEntry[];
   readonly removedProjects: readonly RemovedProject[];
   readonly pinnedPaths: readonly string[];
@@ -54,6 +55,11 @@ export interface WorkspaceSnapshot {
   /** 最近一次连接失败（按项目匹配展示；成功连接或用户关闭即清除）。 */
   readonly lastConnectError: ConnectError | null;
   readonly projectFolders?: Readonly<Record<string, ProjectFolders>>;
+  /**
+   * 插件登记的私有工作区（例如 Supervisor 自己的目录）：能打开、能有会话，
+   * 但不是用户的项目，不进项目列表，也不当作默认项目。不持久化，由插件每次登记。
+   */
+  readonly privatePaths?: readonly string[];
 }
 
 export interface WorkspaceStoreState extends WorkspaceSnapshot {
@@ -63,13 +69,18 @@ export interface WorkspaceStoreState extends WorkspaceSnapshot {
    * 跳过已在列表或已被用户「从列表移除」（removedProjects）的路径。
    */
   backfillWorkspaces: (
-    entries: readonly { readonly path: string; readonly lastOpenedAt?: string | null }[],
+    entries: readonly {
+      readonly path: string;
+      readonly lastOpenedAt?: string | null;
+    }[],
   ) => readonly string[];
   /** 目录搬迁或改名时迁移会话级置顶与星标键（oldPath -> newPath）。 */
   relocateSessionPins: (from: string, to: string) => void;
   updateProjectFolders: (path: string, folders: ProjectFolders) => void;
   renameProject: (path: string, name: string) => Promise<void>;
   selectWorkspace: (path: string) => void;
+  /** 登记私有工作区，返回撤销登记的函数。 */
+  registerPrivateWorkspace: (path: string) => () => void;
   clearSelection: () => void;
   openWorkspace: (path?: string) => void;
   closeWorkspace: () => void;
@@ -80,9 +91,16 @@ export interface WorkspaceStoreState extends WorkspaceSnapshot {
     sessionId: string,
     agentKey?: string,
   ) => void;
-  toggleSessionStarred: (path: string, sessionId: string, agentKey?: string) => void;
+  toggleSessionStarred: (
+    path: string,
+    sessionId: string,
+    agentKey?: string,
+  ) => void;
   removeFromRecent: (path: string) => Promise<void>;
-  restoreRemovedProject: (path: string, binding?: ProjectFolderSave) => Promise<void>;
+  restoreRemovedProject: (
+    path: string,
+    binding?: ProjectFolderSave,
+  ) => Promise<void>;
   forgetRemovedProjects: (path?: string) => Promise<void>;
   setToolPaths: (paths: WorkspaceToolPaths) => void;
   /** 连接失败回填入口（realRuntime 调用；UI 据此渲染错误横幅与徽标）。 */

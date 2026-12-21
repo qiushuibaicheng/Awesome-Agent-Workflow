@@ -1,4 +1,9 @@
 import { createRoot } from "react-dom/client";
+import { PresentationEditor } from "../../src/plugins/office/ui/PresentationEditor.tsx";
+import type { PresentationHost } from "../../src/plugins/host/service.ts";
+import sdkSample from "../fixtures/codeagent-1.2616.01.json";
+import { sdkModels } from "../../src/plugins/codeagentSdk/sessions/sessionCatalog.ts";
+import { SessionMessages } from "../../src/plugins/codeagentSdk/sessions/sessionMessages.ts";
 import { cloneElement, useEffect, useState } from "react";
 import { createStorageSettings } from "../../src/plugins/diagnostics/ui/StorageSettings.tsx";
 import { bindSecondaryWindowAppearance } from "../../src/plugins/workbench/appearance/windowAppearance.ts";
@@ -60,7 +65,7 @@ preferences.setChatWidth("full");
 const items: SessionItem[] = [];
 const isPetPreview = params.has("composer-pet");
 const isPetBenchmark = params.has("measure-pet");
-const queryCount = params.has("long-navigation") ? 90 : isPetPreview ? 1 : 12;
+const queryCount = params.has("long-navigation") ? 90 : isPetPreview ? 1 : params.has("short-lines") ? 11 : 12;
 for (let i = 0; i < queryCount; i++) {
   items.push({
     kind: "user",
@@ -73,7 +78,24 @@ for (let i = 0; i < queryCount; i++) {
     id: `assistant-${i}`,
     text: isPetPreview
       ? "可以。点顶部按钮预览八种姿态，或选「自动跟随」后在输入框里打字。"
-      : "这段会话正文用于检查悬浮状态卡切换时，消息是否保持原来的换行和阅读位置。".repeat(7),
+      : (params.has("long-reply") && i === queryCount - 1
+          ? "### 检查历史段落\n\n- 检查标题和短列表\n- 检查正文\n\n".repeat(30)
+          : "") +
+        "这段会话正文用于检查悬浮状态卡切换时，消息是否保持原来的换行和阅读位置。".repeat(
+          params.has("long-reply") && (i === 0 || i === queryCount - 1) ? 250 : 7,
+        ),
+    isStreaming: false,
+    createdAt: "",
+  });
+}
+if (params.has("short-lines")) {
+  items.push({
+    kind: "assistant",
+    id: "records",
+    text: Array.from(
+      { length: 120 },
+      (_, index) => `正在生成第 ${index + 1} 段验收记录。`,
+    ).join("\n\n"),
     isStreaming: false,
     createdAt: "",
   });
@@ -107,6 +129,18 @@ foreground.view.session.setState({
   ...(params.has("send-morph") || isPetPreview ? { agentKey: "preview" } : {}),
   isBound: true,
   activeSessionId: "sample",
+  ...(params.has("native-tasks") && {
+    taskSnapshot: {
+      version: 1 as const,
+      sessionId: "sample",
+      lastCallId: "update",
+      tasks: [
+        { id:"1", subject:"梳理范围", status:"completed" as const },
+        { id:"2", subject:"验证任务快照恢复后仍能继续更新且长标题不会遮挡进度数字", description:"检查历史回放", blockedBy:["1"], status:"in_progress" as const },
+        ...Array.from({length:18},(_,i)=>({id:String(i+3),subject:"待办 "+(i+1),status:"pending" as const})),
+      ],
+    },
+  }),
   ...(params.has("row-audit")
     ? {
         isAgentRunning: true,
@@ -121,6 +155,44 @@ if (params.has("send-morph")) {
     prompt: () => Promise.resolve({ stopReason: "end_turn" as const }),
     cancel: () => {},
   });
+}
+if (params.has("sdk-740")) {
+  const store = foreground.view.session;
+  const models = sdkModels(sdkSample.catalog, null, "deepseek-v4.1-flash-1017")!;
+  store.setState({ items: items.slice(0, 1), agentKey: "preview", ...models, modelCatalogState: "ready" });
+  const messages = new SessionMessages("sample", (event) => store.getState().handleEvent(event));
+  for (const { id, type, field, partID, chunks } of sdkSample.streamBlocks) {
+    const messageID = "answer";
+    const part = { id, type, messageID };
+    messages.handle("message.part.updated", { part: { ...part, text: "" } });
+    for (const delta of chunks)
+      messages.handle("message.part.delta", { messageID, partID, field, delta });
+    store.getState().flushStreamingChunks();
+    messages.handle("message.part.updated", { part: { ...part, text: chunks.join("") } });
+  }
+  store.getState().flushStreamingChunks();
+}
+if (params.has("process-rows")) {
+  const session = foreground.view.session;
+  session.setState({ items: items.slice(0, 1), isAgentRunning: true, turnState: "running" });
+  const { handleEvent: send } = session.getState();
+  const tool = {
+    type: "tool_call" as const, sessionId: "sample", title: "Bash",
+    kind: "execute" as const, toolName: "Bash",
+  };
+  send({ ...tool, toolCallId: "first", status: "failed",
+    rawInput: { description: "检查项目状态", command: "git status" }, rawOutput: "exit 1" });
+  send({ type: "agent_thought_chunk", sessionId: "sample", text: "分析失败原因" });
+  send({ ...tool, toolCallId: "second", status: "completed",
+    rawInput: { description: "检查项目状态", command: "git status" } });
+  send({ type: "agent_thought_chunk", sessionId: "sample", text: "核对结果" });
+  send({ type: "agent_message_chunk", sessionId: "sample", text: "检查完成，继续核对文件。" });
+  if (params.has("file-row")) {
+    send({ ...tool, toolCallId: "file", kind: "edit", toolName: "Edit", status: "completed",
+      rawInput: { file_path: "src/a-long-file-name-for-testing-the-narrow-layout.ts" },
+      rawOutput: "@@ -96,4 +96,4 @@\n a\n b\n c\n-old\n+new" });
+  } else send({ ...tool, toolCallId: "last", status: "in_progress",
+    rawInput: { description: "核对文件内容".repeat(30) } });
 }
 if (params.has("stream-playback")) {
   window.addEventListener("fixture-stream-chunk", (event) => {
@@ -259,7 +331,8 @@ const gitState: ProjectGitState = gitScenario
         branch: gitScenario === "changed"
           ? "codex/session-status-and-repository-review"
           : "main",
-        changes:
+        operation:gitScenario==="merge"?"merge":null,
+        changes:gitScenario==="merge"?Array.from({length:500},(_,i)=>({path:"file"+i+".ts",oldPath:null,source:"conflict" as const,status:"UU"})):
           gitScenario === "changed"
             ? [
                 {
@@ -284,6 +357,20 @@ const gitState: ProjectGitState = gitScenario
     }
   : { loading: true };
 const queryGit = () => ({
+ history:params.has("history")?({offset=0,search}:{offset?:number;search?:string})=>Promise.resolve(search==="none"?{rows:[],more:false}:{
+ rows:Array.from({length:offset?1:200},(_,i)=>{
+ const n=201-offset-i;
+ const id=(v:number)=>v.toString(16).padStart(40,"a");
+ return {hash:id(n),parents:search?[id(n+500)]:n===201?[id(200),id(199)]:n>1?[id(n-1)]:[],subject:"提交记录 "+n,refs:n===201?"HEAD -> main":"",author:"Test",time:1700000000+n}
+ }),more:!offset}):undefined,
+ inspect:()=>Promise.resolve("更新文档\n\nREADME.md"),
+  execute: gitScenario==="merge"?()=>Promise.resolve({text:JSON.stringify({left:"local",right:"other",current:"<<<<<<< HEAD\nlocal\n=======\nother\n>>>>>>> topic\n"}),token:"v1",remoteOid:"",head:""}):params.has("git-actions") ? (action: {kind: string}) => Promise.resolve({
+    text: action.kind === "remotes" ? "origin\n" : "@@ -1 +1 @@\n-old\n+new\n", token: "preview", head: "a", remoteOid: "",
+  }) : undefined,
+  branches: () => Promise.resolve([
+    { name: "main", current: true, remote: false, upstream: "origin/main" },
+    { name: "origin/demo", current: false, remote: true, upstream: null },
+  ]),
   getSnapshot: () => gitState,
   subscribe: () => () => {},
   refresh: () => Promise.resolve(),
@@ -426,10 +513,19 @@ function ActivityRailSettingsFixture() {
 export function RightPanelFixture() {
   const { Wrapper, workbench, git, review } = createGitWorkbench();
   if (gitScenario) git.query = queryGit;
+  const params = new URLSearchParams(location.search);
+  if (params.has("git-actions")) {
+    git.diff = () =>
+      Promise.resolve({
+        patch: "@@ -1 +1 @@\n-old\n+new\n",
+        notice: null,
+        beforeContent: "old\n",
+        afterContent: "new\n",
+      });
+  }
   const session = gitScenario
     ? cloneElement(conversation, { openGitReview: review.navigation.open })
     : conversation;
-  const params = new URLSearchParams(location.search);
   const isProjectSetup = params.has("project-setup");
   const overviewProject = isProjectSetup ? null : path;
   const OverviewPage = isProjectSetup || params.has("project-overview")
@@ -459,6 +555,34 @@ export function RightPanelFixture() {
     for (const header of projectHeaders) workbench.register("headers", header);
   }
   workbench.panels.getState().tool(path, "files");
+  // 性能门禁用真实文稿服务，只替换 Desktop 原生打开入口。
+  const editorUrl = (window as Window & { dividerEditorUrl?: string })
+    .dividerEditorUrl;
+  if (editorUrl && params.has("presentation")) {
+    const host: PresentationHost = {
+      open: () =>
+        Promise.resolve({
+          url: editorUrl,
+          lease: new URL(editorUrl).searchParams.get("editor")!,
+          readOnly: false,
+        }),
+      release: () => Promise.resolve(),
+      readClipboardText: () => Promise.resolve(""),
+      chooseCopyPath: () => Promise.resolve(null),
+    };
+    workbench.register("panels", {
+      id: "presentation",
+      View: () => (
+        <PresentationEditor
+          host={host}
+          path="divider.pptx"
+          isActive
+          append={() => false}
+        />
+      ),
+    });
+    workbench.panels.getState().resize(path, 0.65);
+  }
   if (params.has("presentation"))
     workbench.panels.getState().openTab(path, { id: "presentation-fixture", kind: "presentation" });
   const isPeekPanel = params.has("peek-panel");
@@ -602,10 +726,12 @@ const fileReferenceFixture = params.has("file-references")
     }
   : undefined;
 
+import {GitHistory} from "../../src/plugins/git/ui/GitHistory.tsx";
 createRoot(document.getElementById("root")!).render(
+ params.has("history-wide")?<div className="flex h-screen flex-col bg-base text-ink"><GitHistory query={queryGit()} revision={1}/></div>:
   <ProjectViewContext.Provider value={binding}>
     <ProjectPreferencesContext.Provider value={preferences}>
-      {params.has("model-brand-icons") && <HintTooltip />}
+      {(params.has("model-brand-icons") || params.has("native-tasks")) && <HintTooltip />}
       {NavigationDetails ? <NavigationDetails /> : params.has("right-panel") ? (
         <RightPanelFixture />
       ) : isPetPreview ? (

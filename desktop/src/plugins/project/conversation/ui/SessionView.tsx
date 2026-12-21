@@ -1,3 +1,4 @@
+import { containOffscreenReplies, readVisibleMessageAnchor, readingAdjustment } from "./conversationResize.ts";
 import { IconButton } from "../../../../shared/ui/IconButton.tsx";
 import type { SessionHandoff, SessionItem } from "../types.ts";
 import type { SkillsService } from "../../../skills/service.ts";
@@ -31,7 +32,7 @@ import { useRegisteredSnapshot } from "../../../../shared/state/useRegisteredSna
 import { useWindowDisplayed } from "../../../workbench/service.ts";
 import type { ProjectService, ProjectWorkspace } from "../../service.ts";
 import { useSessionCommands } from "./useSessionCommands.ts";
-import type { ContentBlock } from "../../../../contracts/acp/protocol.ts";
+import type { ContentBlock } from "../../../../contracts/agent/session.ts";
 import { ElicitationDock } from "../../interactions/ui/ElicitationModal.tsx";
 import { ArchiveNotice } from "../../ui/ArchiveNotice.tsx";
 import { ReconnectButton } from "./ReconnectButton.tsx";
@@ -337,21 +338,32 @@ const NO_EXTENSION_ENTRIES: readonly ProjectSlashEntry[] = [];
 /** 空态常用入口 chips：渲染在居中输入区下方（ZCode 式空态的呈现顺序：
  * 问候 → 输入框 → chips）。文字类 chip 预填输入框，过目可改，再自己发送；
  * 扩展给的快捷动作直接执行（如工作流：有进行中的运行时去看它，否则去启动）。 */
+export interface DraftPrompt {
+  readonly label: string;
+  readonly text: string;
+}
+
+const projectDraftPrompts: readonly DraftPrompt[] = [
+  { label: "介绍这个项目", text: "请介绍当前项目的结构与主要功能。" },
+  {
+    label: "梳理可继续的事项",
+    text: "请根据当前项目状态，梳理可以继续推进的事项。",
+  },
+];
+
 function DraftPromptChips({
   quickAction,
+  draftPrompts = projectDraftPrompts,
   widthClass,
 }: {
   readonly quickAction: { readonly label: string; readonly run: () => void } | null;
+  readonly draftPrompts?: readonly DraftPrompt[];
   readonly widthClass: string;
 }) {
   const composer = useProjectComposer();
   const prompts: readonly { label: string; text?: string; run?: () => void }[] = [
     ...(quickAction ? [{ label: quickAction.label, run: quickAction.run }] : []),
-    { label: "介绍这个项目", text: "请介绍当前项目的结构与主要功能。" },
-    {
-      label: "梳理可继续的事项",
-      text: "请根据当前项目状态，梳理可以继续推进的事项。",
-    },
+    ...draftPrompts,
   ];
   return (
     <div
@@ -376,15 +388,6 @@ function DraftPromptChips({
   );
 }
 
-function readVisibleMessageAnchor(scroll: HTMLElement) {
-  const top = scroll.getBoundingClientRect().top;
-  for (const item of scroll.querySelectorAll<HTMLElement>("[data-item-id]")) {
-    const rect = item.getBoundingClientRect();
-    if (rect.bottom > top && rect.height > 0) return { item, offset: top - rect.top };
-  }
-  return null;
-}
-
 export function SessionView({
   fileCandidates,
   ownsFindShortcut,
@@ -398,6 +401,7 @@ export function SessionView({
   openArchiveSettings,
   showComposerPet = true,
   composerPetPose,
+  draftPrompts,
 }: {
   readonly fileCandidates?: ConversationDocumentView["fileCandidates"];
   readonly ownsFindShortcut?: ConversationDocumentView["ownsFindShortcut"];
@@ -411,6 +415,8 @@ export function SessionView({
   readonly openArchiveSettings?: () => void;
   readonly showComposerPet?: boolean;
   readonly composerPetPose?: ComposerPetPose;
+  /** 空会话下方的建议，点了填进输入框；不给时用项目会话的默认建议。 */
+  readonly draftPrompts?: readonly DraftPrompt[];
 }) {
   const navigation = useProjectNavigation();
   const page = useProjectPage();
@@ -618,6 +624,8 @@ export function SessionView({
   useEffect(() => {
     function handleFindKeys(event: KeyboardEvent): void {
       if (ownsFindShortcut?.(event)) return;
+      // 被别的页面盖住（隐藏）的会话视图不接快捷键，归正在显示的那个
+      if (scrollRef.current?.closest("[hidden]")) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
         event.preventDefault();
         event.stopPropagation();
@@ -920,6 +928,10 @@ export function SessionView({
       if (page?.getState().overlayOpen) {
         return;
       }
+      // 切到 Supervisor、看板等页面时会话只是藏起来，在那里按 Esc 与它无关。
+      if (scrollRef.current?.closest("[hidden]")) {
+        return;
+      }
       event.preventDefault();
       requestCancel();
     }
@@ -1006,9 +1018,24 @@ export function SessionView({
 
   useLayoutEffect(() => {
     const element = scrollRef.current;
+    // 按住分隔线后，之前滚轮的惯性标志不再代表新的滚动输入。
+    if (columnResizing) clearUserScrollIntent();
+    const previous = resizeAnchorRef.current;
+    // pointerup 可能比最后一帧更早到达，先按最终宽度校正阅读点。
+    if (!columnResizing && previous && element?.contains(previous.item) &&
+        !followingRef.current && !navigationPausedRef.current) {
+      const adjustment = readingAdjustment(element, previous);
+      if (Math.abs(adjustment) >= 1) {
+        markLayoutScrollGuard();
+        markProgrammaticScroll();
+        element.scrollTop += adjustment;
+        lastObservedScrollTopRef.current = element.scrollTop;
+      }
+    }
     resizeAnchorRef.current = columnResizing && element && !followingRef.current &&
       !navigationPausedRef.current ? readVisibleMessageAnchor(element) : null;
-  }, [columnResizing, scope]);
+    if (columnResizing && element) return containOffscreenReplies(element);
+  }, [columnResizing, scope, markLayoutScrollGuard, markProgrammaticScroll, clearUserScrollIntent]);
 
   // 在同一次布局通知内先校正滚动位置，再刷新提问刻度。
   useLayoutEffect(() => {
@@ -1023,17 +1050,16 @@ export function SessionView({
       const resized = width !== lastWidth;
       lastWidth = width;
       const changed = resized || viewport !== layout?.viewport || height !== layout.height;
-      if (!changed) return;
+      if (!changed && !resizeAnchorRef.current) return;
       lastAnchorLayoutRef.current = { viewport, height };
       const userScrolling = getActiveUserScrollIntent() === "awayFromBottom";
-      const anchor = resized && !navigationPausedRef.current ? resizeAnchorRef.current : null;
+      // 流式追加也可能改变前面轮次的操作区高度，宽度没变时同样要补偿。
+      const anchor = !navigationPausedRef.current ? resizeAnchorRef.current : null;
       let top = element.scrollTop;
       if (!userScrolling && followingRef.current) {
         top = height - viewport;
       } else if (anchor && element.contains(anchor.item)) {
-        const rect = anchor.item.getBoundingClientRect();
-        top += rect.top - element.getBoundingClientRect().top +
-          Math.min(anchor.offset, Math.max(0, rect.height - 1));
+        top += readingAdjustment(element, anchor);
       }
       top = Math.max(0, Math.min(top, height - viewport));
       if (Math.abs(element.scrollTop - top) >= 1) {
@@ -1071,10 +1097,8 @@ export function SessionView({
       markProgrammaticScroll();
       viewport.scrollTop = viewport.scrollHeight;
     } else if (anchor && viewport.contains(anchor.item)) {
-      const rect = anchor.item.getBoundingClientRect();
       markProgrammaticScroll();
-      viewport.scrollTop += rect.top - viewport.getBoundingClientRect().top +
-        Math.min(anchor.offset, Math.max(0, rect.height - 1));
+      viewport.scrollTop += readingAdjustment(viewport, anchor);
     }
     lastObservedScrollTopRef.current = viewport.scrollTop;
   }, [scope, markLayoutScrollGuard, markProgrammaticScroll]);
@@ -1145,7 +1169,7 @@ export function SessionView({
     if (panelScroll?.viewport === element) {
       panelScroll.anchor = followingRef.current ? null : readVisibleMessageAnchor(element);
     }
-    if (columnResizing && scrollSource === "user")
+    if (columnResizing && !programmaticScroll && scrollSource === "user")
       resizeAnchorRef.current = followingRef.current ? null : readVisibleMessageAnchor(element);
     if (
       prependAnchorRef.current === null &&
@@ -1520,6 +1544,7 @@ export function SessionView({
                     <div className="mt-3 px-4">
                       <DraftPromptChips
                         quickAction={quickAction}
+                        draftPrompts={draftPrompts}
                         widthClass={widthClass}
                       />
                     </div>
@@ -1719,7 +1744,7 @@ export function SessionView({
                     state={project?.conversation.expansion}
                   >
                     <ol
-                      className={`mx-auto flex list-none flex-col gap-5 p-0 ${widthClass}`}
+                      className={`conversation-turns mx-auto flow-root list-none space-y-5 p-0 ${widthClass}`}
                     >
                       {mountedTurns.map((turn) => (
                         <li key={turn.id}>

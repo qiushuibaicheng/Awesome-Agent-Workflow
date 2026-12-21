@@ -1,5 +1,5 @@
-import type { McpServer } from "../../contracts/acp/protocol.ts";
 import type { Board, TaskSessionLink } from "./board/state.ts";
+import type { ConversationRequest, TaskSupervisor } from "./types.ts";
 
 import type {} from "cordis";
 
@@ -20,11 +20,12 @@ export interface TaskBoardService extends Omit<Board, "dispose"> {
     link: Pick<TaskSessionLink, "workspacePath" | "agentKey" | "sessionId">,
   ): Promise<void>;
   /**
-   * 领取全局看板 MCP 端点（供看板事务助理或未来的全职管家挂载）。
-   * 桌面端外或宿主不支持时返回 undefined。
+   * 替人在 Supervisor 的一段对话里说一句，不指定时是 Supervisor 页面上正看着的那段；
+   * 没有开着时不发，返回 false。
    */
-  bindBoardTools?: () => Promise<{
-    readonly server: McpServer;
-    readonly release: () => Promise<void>;
-  }>;
+  tellSupervisor(text: string, sessionId?: string): Promise<boolean>;
+  /** 在 Supervisor 的目录里另开一段对话做一件事，返回它最后的回复。 */
+  runConversation(request: ConversationRequest): Promise<string>;
+  /** 接上 Supervisor：看板据此显示跟进项、交出待办，对话得到跟进项工具。 */
+  attachSupervisor(supervisor: TaskSupervisor): () => void;
 }

@@ -96,7 +96,7 @@ describe("提问导航与正文窗口", () => {
     log.scrollTop = 480;
     fireEvent.scroll(log);
     expect(
-      screen.getByRole("button", { name: "Agent 处理了一些内容" }),
+      screen.getByRole("button", { name: "正在思考…" }),
     ).toHaveAttribute("aria-expanded", "false");
     update("正在分析代码，更多不可见的思考内容");
     expect(log.scrollTop).toBe(480);
@@ -105,6 +105,19 @@ describe("提问导航与正文窗口", () => {
     height = 1100;
     update("可见内容高度增加");
     expect(log.scrollTop).toBe(1100);
+  });
+  it("会话被别的页面盖住时 Esc 不停止它，看得到时才停", () => {
+    useSessionStore.setState({ isAgentRunning: true });
+    const view = (isHidden: boolean) => (
+      <div hidden={isHidden}>
+        <SessionView />
+      </div>
+    );
+    const { rerender } = render(view(true));
+    // 处理了的 Esc 会被消费掉，fireEvent 返回 false。
+    expect(fireEvent.keyDown(window, { key: "Escape" })).toBe(true);
+    rerender(view(false));
+    expect(fireEvent.keyDown(window, { key: "Escape" })).toBe(false);
   });
   it("回底按钮只有图标，点击立即定位并解除导航阅读锁", async () => {
     render(<SessionView />);

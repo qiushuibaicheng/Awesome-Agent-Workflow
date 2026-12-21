@@ -1,3 +1,5 @@
+import { WindowPreview } from "./WindowPreview.tsx";
+import { inspect, imagePath, type WindowInfo } from "../files/textWindow.ts";
 import { MarkdownImageFallback } from "../../../shared/ui/markdown/MarkdownImage.tsx";
 import { IconButton } from "../../../shared/ui/IconButton.tsx";
 import { UiIcon } from "../../../shared/ui/UiIcon.tsx";
@@ -176,7 +178,9 @@ function LocalImage({
   );
 }
 
+export type BlameReader=(root:string,file:string)=>Promise<{id:string;author:string;text:string}[]>;
 function PreviewBody({
+  readBlame,onCommit,
   documents,
   toolbar,
   scope,
@@ -191,6 +195,8 @@ function PreviewBody({
   canEditTasks,
 }: {
   documents: DocumentsService;
+  readBlame?:BlameReader;
+  onCommit:(id:string)=>void;
   toolbar: HTMLElement | null;
   scope: string;
   data: Preview;
@@ -233,6 +239,19 @@ function PreviewBody({
     }
   }, [data, language, markdown]);
   const rawLines = data.content.split("\n");
+  const [result,setBlame]=useState<{content:string;rows?:Awaited<ReturnType<BlameReader>>;error?:string}>();
+  useEffect(()=>{
+    if(!readBlame)return;
+    let active=true;
+    const content=data.content;
+    void readBlame(project,path).then(rows=>{
+      if(!active)return;
+      const text=content.replaceAll("\r\n","\n").replace(/\n$/,"");
+      setBlame(rows.map(r=>r.text.replace(/\r$/,"")).join("\n")===text?{rows,content}:{content,error:"文件已变化，请刷新后重新追溯"});
+    },e=>{if(active)setBlame({content,error:describeUnknownError(e)})});
+    return ()=>{active=false};
+  },[readBlame,path,project,data.content]);
+  const blame=readBlame&&result?.content===data.content?result:undefined;
   useEffect(() => {
     if (line)
       document
@@ -279,6 +298,7 @@ function PreviewBody({
     <div
       className={`flex min-h-0 flex-1 flex-col ${markdown && mode === "preview" ? "overflow-hidden" : "overflow-auto"}`}
     >
+      {blame?.error&&<p role="alert" className="p-2 text-warn-ink">{blame.error}</p>}
       {markdown && sourceMounted ? (
         <div
           hidden={mode !== "code"}
@@ -348,6 +368,9 @@ function PreviewBody({
               key={index}
               className={`flex ${line === index + 1 ? "bg-info-bg" : ""}`}
             >
+              {blame?.rows&&<span className="w-40 max-w-[30%] shrink-0 truncate border-r border-line text-ink-faint select-none">
+                {blame.rows[index]?.id?<ActionButton tone="ghost" size="compact" labelOverflow="truncate" onClick={()=>onCommit(blame.rows![index]!.id)}>{blame.rows[index].author} · {blame.rows[index].id.slice(0,8)}</ActionButton>:blame.rows[index]?.author}
+              </span>}
               <span
                 data-annotation-line={index + 1}
                 data-annotation-gutter
@@ -404,6 +427,7 @@ function PreviewBody({
 }
 
 export function FilePreview({
+  openGitHistory,readBlame,
   documents,
   path,
   project,
@@ -414,6 +438,8 @@ export function FilePreview({
   onNavigate,
   headerPortalTo,
 }: {
+  readBlame?:BlameReader;
+  openGitHistory?:(root:string,path:string,blame?:boolean,hash?:string)=>void;
   documents: DocumentsService;
   path: string;
   project: string;
@@ -431,12 +457,14 @@ export function FilePreview({
   const scope = useId();
   const notify = useFeedback();
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
+  const [revision, refreshWindow] = useState(0);
   const [result, setResult] = useState<{
     path: string;
     data?: Preview;
+    windowInfo?: WindowInfo;
     error?: string;
   }>({ path });
-  const currentResult: { data?: Preview; error?: string } =
+  const currentResult: { data?: Preview; windowInfo?: WindowInfo; error?: string } =
     result.path === path ? result : {};
   const initialAnnotation =
     documents.annotationNavigation.getState()?.annotation;
@@ -482,9 +510,34 @@ export function FilePreview({
         navigation.annotation.project === project
           ? navigation.nonce
           : null;
-      void documents
-        .preview(path)
+      const fetchPreview = async () => {
+        if (documents.textWindow && !imagePath.test(path)) {
+          const chunk = await documents.textWindow(path, { op: "read", offset: 0 });
+          if (!current || request !== generation) return;
+          if (chunk) {
+            const info = inspect(path, chunk);
+            if (!info) {
+              try {
+                return await documents.preview(path);
+              } catch (e) {
+                if (!/UTF-8|二进制|编码/.test(describeUnknownError(e))) throw e;
+                if (current && request === generation)
+                  setResult({path,windowInfo:{bytes:chunk.bytes,version:chunk.version,encoding:"gb18030",dirty:false,binary:/二进制/.test(describeUnknownError(e))}});
+                return;
+              }
+            }
+            if (info) {
+              setResult(previous => previous.path === path && previous.windowInfo
+                ? previous : {path,windowInfo:info});
+              return;
+            }
+          }
+        }
+        return documents.preview(path);
+      };
+      void fetchPreview()
         .then((data) => {
+          if (!data) return;
           if (current && request === generation) {
             if (/\.(md|markdown)$/i.test(path) && data.kind === "text")
               documents.editor.receive(path, data.content);
@@ -545,7 +598,7 @@ export function FilePreview({
       window.removeEventListener("focus", reload);
       unsubscribe();
     };
-  }, [documents, path, project, ownerProject]);
+  }, [documents, path, project, ownerProject, revision]);
 
   const safeError = currentResult.error
     ? getSafeErrorMessage(currentResult.error, path)
@@ -616,6 +669,7 @@ export function FilePreview({
       )
     : path;
 
+  const [blameFile,toggleBlame]=useState<string>();
   const menuEntries = useMemo<ContextMenuEntry[]>(() => {
     const entries: ContextMenuEntry[] = [];
     if (canSwitchView && compactHeader) {
@@ -655,8 +709,10 @@ export function FilePreview({
         onSelect: () => void copyPath(relativePath),
       },
     );
+    if(openGitHistory)entries.push({type:"separator"},{id:"history",label:"文件历史",onSelect:()=>openGitHistory(project,relativePath)},{id:"blame",label:"逐行追溯",onSelect:()=>openGitHistory(project,relativePath,true)});
+    if(readBlame&&openGitHistory&&pureCode)entries.push({id:"inline-blame",label:"行内追溯",checked:blameFile===path,onSelect:()=>toggleBlame(blameFile===path?undefined:path)});
     return entries;
-  }, [canSwitchView, canToggleWrap, compactHeader, copyPath, mode, path, relativePath, wrap]);
+  }, [readBlame,pureCode,blameFile,project,openGitHistory,canSwitchView, canToggleWrap, compactHeader, copyPath, mode, path, relativePath, wrap]);
 
   // 头部内片段（面包屑视口 + 动作钮）：独占形态包 h-10 壳内联；portal 形态
   // 只传片段，壳（h-10/border-b/bg）由宿主头部行提供，避免双层壳。
@@ -774,7 +830,10 @@ export function FilePreview({
     >
       {headerPortalTo ? createPortal(headerInner, headerPortalTo) : header}
       {markdown && document ? <MarkdownConflictActions documents={documents} path={path} /> : null}
-      {safeError && !document ? (
+      {currentResult.windowInfo && !dirty ? (
+        <WindowPreview key={path} documents={documents} path={path} info={currentResult.windowInfo}
+          reload={() => {setResult({path});refreshWindow(n=>n+1)}} />
+      ) : safeError && !document ? (
         <p
           role="alert"
           className={`break-words p-3 text-sm ${fileMissing ? "text-ink-subtlest" : "text-danger-ink"}`}
@@ -783,6 +842,7 @@ export function FilePreview({
         </p>
       ) : effectiveData ? (
         <PreviewBody
+          readBlame={blameFile===path?readBlame:undefined} onCommit={id=>openGitHistory?.(project,relativePath,false,id)}
           documents={documents}
           openExternal={openExternal}
           toolbar={toolbar}

@@ -4,9 +4,11 @@ flowchart TB
     configuration["configuration<br/>配置"]
     diagnostics["diagnostics<br/>诊断"]
     workbench["workbench<br/>工作台"]
+    agentRuntime["agentRuntime<br/>会话端口与运行时注册"]
     agents["agents<br/>Agent 管理及 ICode / CodeAgent 增强"]
     acpConnection["acpConnection<br/>ACP 连接"]
     acpRuntime["acpRuntime<br/>ACP 运行时"]
+    codeagentSdk["codeagentSdk<br/>CodeAgent SDK 运行时"]
     project["project<br/>项目 / 会话 / 对话 / 审批 / 表单"]
     documents["documents<br/>文件与文档"]
     office["office<br/>演示文稿"]
@@ -25,6 +27,8 @@ flowchart TB
     remoteProject["remoteProject<br/>远程项目（SSH）"]
     scheduledTasks["scheduledTasks<br/>定时任务"]
     taskBoard["taskBoard<br/>任务看板"]
+    experiments["experiments<br/>实验性功能"]
+    supervisor["supervisor<br/>Supervisor"]
     visual["visual<br/>讲解图"]
   end
   rust["Rust / Tauri<br/>非插件"]
@@ -40,6 +44,14 @@ flowchart TB
   taskBoard --> project
   taskBoard --> agents
   taskBoard --> workbench
+  experiments --> host
+  experiments --> workbench
+  supervisor --> host
+  supervisor --> project
+  supervisor --> agents
+  supervisor --> workbench
+  supervisor --> taskBoard
+  supervisor --> scheduledTasks
   configuration --> host
   diagnostics --> host
   diagnostics --> configuration
@@ -53,13 +65,17 @@ flowchart TB
   agents --> host
   agents --> configuration
   agents --> diagnostics
-  agents --> acpConnection
+  agents --> agentRuntime
   acpConnection --> host
   acpConnection --> diagnostics
   acpRuntime --> acpConnection
   acpRuntime --> agents
   acpRuntime --> diagnostics
-  project --> acpRuntime
+  acpRuntime --> agentRuntime
+  codeagentSdk --> agentRuntime
+  codeagentSdk --> agents
+  codeagentSdk --> host
+  project --> agentRuntime
   project --> agents
   project --> configuration
   project --> diagnostics
@@ -70,6 +86,8 @@ flowchart TB
   documents --> configuration
   documents --> diagnostics
   git --> host
+  git -. "UI 注册" .-> agents
+  git -. "UI 注册" .-> agentRuntime
   git --> configuration
   git --> diagnostics
   git --> agents
@@ -88,7 +106,7 @@ flowchart TB
   skills --> diagnostics
   optimization --> host
   optimization --> agents
-  optimization --> acpRuntime
+  optimization --> agentRuntime
   optimization --> workbench
   mcp --> host
   mcp --> agents
@@ -119,7 +137,8 @@ flowchart TB
   project -. "可选：项目界面扩展" .-> workflow
   project -. "可选：添加远程项目入口" .-> remoteProject
   agents -. "可选：切换前停下进行中的工作" .-> workflow
-  documents -. "可选：文件状态" .-> git
+  supervisor -. "可选：用工作流做" .-> workflow
+  documents -. "可选：文件状态与历史导航" .-> git
   git -. "可选：工作区活动刷新" .-> project
   git -. "可选：审查账号" .-> account
 
@@ -180,6 +199,6 @@ flowchart TB
   classDef product fill:#fff1d6,stroke:#a97116,color:#51380e
   classDef external fill:#eeeeee,stroke:#666666,color:#222222
   class host,configuration,diagnostics,workbench base
-  class agents,acpConnection,acpRuntime runtime
-  class project,documents,office,trace,git,terminal,workflow,skills,optimization,mcp,account,tools,updates,browser,remoteProject,scheduledTasks,taskBoard,visual product
+  class agentRuntime,agents,acpConnection,acpRuntime,codeagentSdk runtime
+  class project,documents,office,trace,git,terminal,workflow,skills,optimization,mcp,account,tools,updates,browser,remoteProject,scheduledTasks,taskBoard,experiments,supervisor,visual product
   class rust external

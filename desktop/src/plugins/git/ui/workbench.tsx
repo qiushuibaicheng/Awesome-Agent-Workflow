@@ -1,3 +1,4 @@
+import { gitAssistant } from "../repository/assist.ts";
 import type { Context } from "cordis";
 import { createStore } from "zustand";
 import type {
@@ -6,6 +7,7 @@ import type {
 } from "../../workbench/types.ts";
 import { useRegisteredSnapshot } from "../../../shared/state/useRegisteredSnapshot.ts";
 import type {
+  ProjectService,
   ProjectAnnotationEditor,
   ProjectWorkspace,
 } from "../../project/service.ts";
@@ -58,21 +60,29 @@ function readDiffTab(tab: PanelTab | undefined) {
 export function gitPanels(
   git: GitService,
   activity?: ReadonlySnapshot<{
+    readonly sessions?: ProjectService["sessions"];
+    readonly assist?: ReturnType<typeof gitAssistant>;
+    readonly busy?: (path: string) => boolean;
     readonly watch?: ProjectWorkspace["subscribeWorkspaceActivity"];
     readonly scope?: ToolProjectSource;
     readonly annotationEditor?: ProjectAnnotationEditor;
   }>,
   requests?: ReadonlySnapshot<Readonly<Record<string, GitReviewReveal>>>,
+  notify?: (
+    message: string,
+    error: boolean,
+    recovery?: { label: string; run: () => void },
+  ) => void,
 ): readonly WorkbenchContributions["panels"][] {
   const reveal = createGitRevealCursor();
   return [
     {
       id: "git",
       launcher: {
-        label: "审查",
+        label: "Git",
         description: "审查工作区更改",
         Icon: FileDiffIcon,
-        searchHint: "git diff",
+        searchHint: "git diff 审查 变更 分支",
         hideWhenOpen: true,
         order: 10,
       },
@@ -87,6 +97,15 @@ export function gitPanels(
           activity,
           (state) => state?.annotationEditor,
         );
+        const sessions = useRegisteredSnapshot(
+          activity,
+          (state) => state?.sessions,
+        );
+        const assist = useRegisteredSnapshot(
+          activity,
+          (state) => state?.assist,
+        );
+        const busy = useRegisteredSnapshot(activity, (state) => state?.busy);
         const selection = useToolProject(project, scope);
         const target = selection.project ?? project;
         const request = useRegisteredSnapshot(
@@ -96,6 +115,10 @@ export function gitPanels(
         return (
           <GitPanel
             project={target}
+            sessions={sessions}
+            assist={assist}
+            busy={busy}
+            notify={notify}
             git={git}
             reveal={reveal}
             revealRequest={request}
@@ -104,6 +127,11 @@ export function gitPanels(
               watchActivity &&
               ((_, listener) => watchActivity(project, listener))
             }
+            directories={{
+              paths: selection.projects,
+              select: selection.select,
+              query: git.query,
+            }}
             projectSelector={
               selection.projects.length > 1 ? (
                 <ToolProjectSelector
@@ -165,13 +193,19 @@ export function gitPanels(
 }
 
 export const name = "git-workbench";
-export const inject = ["git", "workbench"];
+export const inject = ["git", "workbench", "agents", "agentRuntime", "host"];
 
 export function apply(ctx: Context): void {
   const { git, workbench } = ctx;
   const review = createGitReviewNavigation(workbench);
   ctx.effect(() => () => review.dispose(), "git:review-navigation");
-  const activity = createStore<CodeReviewProjectBinding>(() => ({}));
+  const activity = createStore<
+    CodeReviewProjectBinding & {
+      sessions?: ProjectService["sessions"];
+      assist?: ReturnType<typeof gitAssistant>;
+      busy?: (path: string) => boolean;
+    }
+  >(() => ({}));
   const selection = createStore<CodeReviewSelection>(() => ({ kind: "idle" }));
   ctx.effect(() => {
     const binding = ctx.inject(["account"], function reviewAccount(scoped) {
@@ -287,6 +321,13 @@ export function apply(ctx: Context): void {
     );
     scoped.effect(() => {
       activity.setState({
+        sessions: scoped.project.sessions,
+        assist: gitAssistant(
+          scoped,
+          () => scoped.project.projects.workspace.getState().toolPaths,
+        ),
+        busy: (path) =>
+          scoped.project.sessions.busySessionIds(undefined, path).size > 0,
         watch: subscribeWorkspaceActivity,
         scope: scoped.project.projects.workspace,
         annotationEditor: scoped.project.drafts.annotationEditor,
@@ -324,6 +365,24 @@ export function apply(ctx: Context): void {
     const binding = ctx.inject(["project"], gitWorkspaceActivity);
     return () => binding.dispose();
   }, "git:workspace-activity");
-  for (const panel of gitPanels(git, activity, review.requests))
+  for (const panel of gitPanels(
+    git,
+    activity,
+    review.requests,
+    (message, error, action) =>
+      workbench.showToast(
+        error
+          ? {
+              message: message.includes("结果未知")
+                ? "Git 操作结果待核对"
+                : "Git 操作失败",
+              variant: "danger",
+              details: message,
+              action,
+              durationMs: 8000,
+            }
+          : { message, variant: "ok" },
+      ),
+  ))
     ctx.effect(() => workbench.register("panels", panel));
 }

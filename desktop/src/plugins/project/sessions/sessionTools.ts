@@ -9,14 +9,16 @@
 import type {
   McpServer,
   RequestPermissionOutcome,
-} from "../../../contracts/acp/protocol.ts";
+} from "../../../contracts/agent/session.ts";
 import type {
-  AcpSessionPort,
+  SessionPort,
   PermissionOption,
-} from "../../acpRuntime/types.ts";
+} from "../../agentRuntime/types.ts";
+import { isRemoteProjectPath } from "../../../shared/panelPaths.ts";
 import type { Logger } from "../../../shared/logging/logger.ts";
 
 export interface SessionToolContext {
+  readonly runtimeId?: string;
   readonly workspacePath: string;
   readonly cwd?: string;
   readonly agentKey: string;
@@ -26,8 +28,8 @@ export interface SessionToolContext {
   readonly relatedProjects?: readonly string[];
   readonly onRemoteScopeBound?: () => void;
   /** Agent 握手时声明的信息与能力（按它选择工具的连接方式）。 */
-  readonly agent: AcpSessionPort["agentInfo"];
-  readonly requestExtension?: AcpSessionPort["requestAgentExtension"];
+  readonly agent: SessionPort["agentInfo"];
+  readonly requestExtension?: SessionPort["requestAgentExtension"];
   /** 仅在这一代 ACP 会话建立后通知，使用 Agent 返回或恢复的会话标识。 */
   readonly onEstablished?: (listener: (sessionId: string) => void) => void;
   readonly onDispose?: (listener: (strict?: boolean) => Promise<void>) => void;
@@ -51,6 +53,27 @@ export interface SessionToolsResolution {
   readonly dispose?: () => Promise<void>;
 }
 
+/** 同一个恢复操作只建立一次本地记录。需要提交原生变更的运行时会先调用此步骤。 */
+export function restoreSetup(
+  sessionId: string,
+  tools: SessionToolsResolution,
+  current: () => boolean,
+) {
+  let completion: Promise<void> | undefined;
+  const establish = async () => {
+    if (!current()) throw new Error("会话恢复已失效");
+    completion ??= Promise.resolve(tools.establish(sessionId));
+    await completion;
+    if (!current()) throw new Error("会话恢复已失效");
+  };
+  return {
+    establish,
+    options: tools.additionalDirectories?.length
+      ? { beforeRestoreCommit: establish }
+      : {},
+  };
+}
+
 export function createSessionTools(logger: Logger) {
   const providers = new Set<SessionToolProvider>();
   return {
@@ -67,7 +90,7 @@ export function createSessionTools(logger: Logger) {
         providers.delete(provider);
       };
     },
-    /** 汇总各提供方给这个会话的工具；某一方出错只记日志，不影响会话打开。 */
+    /** 汇总各提供方给这个会话的工具；可选工具出错只记日志，远程目录绑定必须完整。 */
     async resolve(
       context: SessionToolContext,
     ): Promise<SessionToolsResolution> {
@@ -90,19 +113,27 @@ export function createSessionTools(logger: Logger) {
             throw new AggregateError(failed, "无法释放旧项目的工具绑定");
         }
       };
+      let remoteBound = false;
       for (const provider of [...providers]) {
         const releases: typeof disposals = [];
         try {
           const pending: typeof observers = [];
-          tools.push(
-            ...(await provider({
-              ...context,
-              onEstablished: (listener) => {
-                pending.push(listener);
-              },
-              onDispose: (release) => releases.push(release),
-            })),
-          );
+          let bound = false;
+          const servers = await provider({
+            ...context,
+            onRemoteScopeBound: () => {
+              bound = true;
+            },
+            onEstablished: (listener) => pending.push(listener),
+            onDispose: (release) => releases.push(release),
+          });
+          if (
+            bound &&
+            servers.length === 1 + (context.relatedProjects?.length ?? 0)
+          ) {
+            remoteBound = true;
+          }
+          tools.push(...servers);
           observers.push(...pending);
           disposals.push(...releases);
         } catch (error) {
@@ -113,6 +144,11 @@ export function createSessionTools(logger: Logger) {
           });
         }
       }
+      if (isRemoteProjectPath(context.workspacePath) && !remoteBound) {
+        await dispose();
+        throw new Error("远程项目的本机 MCP 绑定不完整，已停止打开会话");
+      }
+      if (remoteBound) context.onRemoteScopeBound?.();
       if (disposals.length) context.onDispose?.(dispose);
       return {
         servers: tools,

@@ -123,7 +123,7 @@ async function verifyHomeCommands({ main, editor, project, work }) {
   await editContext.getByRole("menuitem", { name: /^全选/ }).click();
   await expect(inlineContext).toBeFocused();
   assert.ok(await inlineContext.evaluate((input) =>
-    input.selectionStart === 0 && input.selectionEnd === input.value.length));
+    getSelection().toString() === input.textContent));
   await main.evaluate(() => Object.defineProperty(navigator.clipboard, "writeText", {
     configurable: true,
     value: async (text) => { document.body.dataset.testClipboard = text; },
@@ -132,7 +132,7 @@ async function verifyHomeCommands({ main, editor, project, work }) {
     await inlineContext.click({ button: "right" });
     await editContext.getByRole("menuitem", { name: /^剪切/ }).click();
     await expect(main.locator("body")).toHaveAttribute("data-test-clipboard", "研发工作方式升级");
-    await expect(inlineContext).toHaveValue("");
+    await expect(inlineContext).toHaveText("");
   } finally {
     await main.evaluate(() => Reflect.deleteProperty(navigator.clipboard, "writeText"));
   }
@@ -179,9 +179,10 @@ async function verifyHomeCommands({ main, editor, project, work }) {
   await expect(menu("selectionTools")).toBeVisible();
   await expect(menu("inspector")).toBeHidden();
   assert.equal((await canvas.locator(".sheet").boundingBox()).width, slideWidth);
-  await button("查找").click();
+  await menu("homeFind").click();
   await menu("homeQuery").fill("研发工作方式升级");
-  await menu("homeFindResults").getByRole("button", { name: /研发工作方式升级/ }).click();
+  await expect(menu("homeFindCount")).toHaveText(/^1 \/ \d+$/);
+  await menu("homeQuery").press("Escape");
   const selectionTools = menu("selectionTools");
   const annotation = menu("selectionNote");
   const inspector = menu("inspector");
@@ -266,14 +267,21 @@ async function verifyHomeCommands({ main, editor, project, work }) {
   await expect(menu("homeFontSize")).toHaveValue("28");
   await button("选择字体").click();
   const fonts = menu("homeFontChoices");
-  await expect(fonts.getByRole("button", { name: "Iskoola Pota", exact: true })).toBeVisible();
+  await expect(fonts.getByText("所有字体", { exact: true })).toBeVisible();
   const unlistedFonts = await fonts.evaluate(async (element) => {
-    const { fonts } = await cmd({ op: "fontFamilies" });
-    const labels = new Set([...element.querySelectorAll("button")].map((node) => node.textContent.toLocaleLowerCase()));
-    return fonts.filter((name) => !labels.has(name.toLocaleLowerCase()));
+    const { fonts, installed } = await cmd({ op: "fontFamilies" });
+    const names = new Set([...element.querySelectorAll("button")].map((node) => node.dataset.family.toLowerCase()));
+    const aliases = new Map(installed.map((f) => [f.display.toLowerCase(), f.name]));
+    return [...fonts, ...installed.map((f) => f.name)].filter((name) =>
+      !names.has((aliases.get(name.toLowerCase()) ?? name).toLowerCase()));
   });
   assert.deepEqual(unlistedFonts, []);
-  await changes("PPTX 字体清单", () => menu("homeFontChoices").getByRole("button", { name: "Calibri", exact: true }).click());
+  const calibri = fonts.locator('button[data-family="Calibri"]').last();
+  const beforePreview = await canvas.evaluate(() => state.rev);
+  await calibri.hover();
+  await fonts.getByText("所有字体", { exact: true }).hover();
+  assert.equal(await canvas.evaluate(() => state.rev), beforePreview);
+  await changes("PPTX 字体清单", () => calibri.click());
   await expect(menu("homeFont")).toHaveValue("Calibri");
   await button("字体颜色").click();
   const color = menu("homeColorMenu");
@@ -498,7 +506,7 @@ async function verifyHomeCommands({ main, editor, project, work }) {
   await button("形状").click();
   const gallery = menu("homeShapeChoices");
   await expect(gallery).toHaveAttribute("data-fitted", "");
-  const groups = await gallery.evaluate((element) => [...element.querySelectorAll("section")].map((group) => ({
+  const groups = await gallery.evaluate((element) => [...element.querySelectorAll("section:not([data-recent])")].map((group) => ({
     name: group.querySelector("h4").textContent,
     icons: [...group.querySelectorAll("button")].map((button) => {
       const icon = button.querySelector("svg");
@@ -520,7 +528,7 @@ async function verifyHomeCommands({ main, editor, project, work }) {
   const previews = groups.flatMap((group) => group.icons);
   assert.equal(previews.length, await gallery.evaluate(() =>
     [...document.querySelectorAll("#insertShape option")].filter((option) =>
-      option.value && !option.disabled && !option.hidden).length));
+      option.value && !option.disabled && !option.hidden).length + 9));
   assert.ok(previews.length > 120);
   assert.deepEqual(previews.filter(({ width, extent, centered, artwork, stroke }) =>
     Math.abs(width - 24) > 0.1 || extent < 0.72 || extent > 0.74 || !centered ||
@@ -542,10 +550,12 @@ async function verifyHomeCommands({ main, editor, project, work }) {
   const beforeShape = await revision();
   await rectangle.click();
   await expect(placement).toBeVisible();
-  await placement.click({ position: { x: 30, y: 30 } });
   assert.equal(await revision(), beforeShape);
   await canvas.press("Escape");
   await expect(placement).toBeHidden();
+  await button("形状").click();
+  await rectangle.click();
+  await changes("单击插入矩形", () => placement.click({ position: { x: 30, y: 30 } }));
   await button("形状").click();
   await rectangle.click();
   await dragToPlace("拖放矩形", [0.55, 0.47, 0.31, 0.25]);

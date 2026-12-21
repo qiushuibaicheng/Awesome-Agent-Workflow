@@ -34,6 +34,7 @@ import { ColumnResizer } from "../../../shared/ui/controls/ColumnResizer.tsx";
 import { SegmentedControl } from "../../../shared/ui/controls/SegmentedControl.tsx";
 import { hintTooltipProps } from "../../../shared/ui/controls/HintTooltip.tsx";
 import {
+  BotIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   FolderGlyph,
@@ -44,7 +45,6 @@ import {
 } from "../../../shared/ui/icons.tsx";
 import type { ProjectService } from "../../project/service.ts";
 import {
-  assistantWidthBounds,
   columnTasks,
   columnWidth,
   draftProject,
@@ -57,8 +57,6 @@ import {
   type TaskColumn,
   type TaskSessionLink,
 } from "../board/state.ts";
-import { AssistantPane } from "../assistant/AssistantPane.tsx";
-import type { AssistantController } from "../assistant/session.ts";
 import type { DateKey } from "../board/dates.ts";
 import { taskStatus, type ActivityLookup } from "../board/sessionStatus.ts";
 import {
@@ -76,6 +74,8 @@ import { DueBadge } from "./DueBadge.tsx";
 import { TimelineView } from "./TimelineView.tsx";
 import { LinkStatusMark } from "./LinkStatusMark.tsx";
 import { TaskDetail } from "./TaskDetail.tsx";
+import { TaskFollowUpMark } from "./TaskFollowUpMark.tsx";
+import type { TaskFollowUp, TaskSupervisorActions } from "../types.ts";
 
 type OpenSession = (
   link: Pick<TaskSessionLink, "workspacePath" | "agentKey" | "sessionId">,
@@ -216,13 +216,13 @@ export function BoardWorkspace({
   project,
   dispatch,
   openSession,
-  assistant,
+  supervisor: actions,
 }: {
   readonly board: Board;
   readonly project: ProjectService;
   readonly dispatch: Dispatch;
   readonly openSession: OpenSession;
-  readonly assistant?: AssistantController;
+  readonly supervisor?: TaskSupervisorActions;
 }) {
   const {
     tasks,
@@ -235,10 +235,12 @@ export function BoardWorkspace({
     view,
     calendarMode,
     timelineScale,
-    assistantOpen,
-    assistantWidth,
     highlightedIds,
+    followUps,
+    hasSupervisor,
   } = useStore(board.store);
+  // Supervisor 没打开时，它的入口和「交给 Supervisor」都不显示。
+  const supervisor = hasSupervisor ? actions : undefined;
   const projects = useProjects(project);
   const lookup = useActivity(project);
   const today = useToday();
@@ -286,17 +288,15 @@ export function BoardWorkspace({
                 options={viewOptions}
                 onChange={(next) => board.store.setState({ view: next })}
               />
-              {assistant && (
+              {supervisor && (
                 <ActionButton
-                  tone={assistantOpen ? "primary" : "secondary"}
+                  tone="secondary"
                   size="compact"
-                  leadingIcon={<SparklesIcon className="ui-icon-14" />}
-                  aria-pressed={assistantOpen}
-                  onClick={() =>
-                    board.store.setState({ assistantOpen: !assistantOpen })
-                  }
+                  leadingIcon={<BotIcon className="ui-icon-14" />}
+                  data-hint="去 Supervisor 页面和它对话"
+                  onClick={supervisor.openPage}
                 >
-                  事务助理
+                  Supervisor
                 </ActionButton>
               )}
             </div>
@@ -366,6 +366,8 @@ export function BoardWorkspace({
                   projects={projects}
                   sending={sending}
                   highlightedIds={highlightedIds}
+                  followUps={followUps}
+                  supervisor={supervisor}
                   dispatch={dispatch}
                   dragging={dragging}
                   drop={drop?.column === column ? drop : null}
@@ -389,22 +391,11 @@ export function BoardWorkspace({
             board={board}
             project={project}
             dispatch={dispatch}
+            supervisor={supervisor}
             openSession={openSession}
           />
         )}
       </section>
-      {assistant && assistantOpen && (
-        <AssistantPane
-          board={board}
-          assistant={assistant}
-          project={project}
-          width={assistantWidth ?? assistantWidthBounds.default}
-          onWidthChange={(next) =>
-            board.store.setState({ assistantWidth: next })
-          }
-          onClose={() => board.store.setState({ assistantOpen: false })}
-        />
-      )}
     </div>
   );
 }
@@ -424,6 +415,8 @@ function BoardColumn({
   projects,
   sending,
   highlightedIds,
+  followUps,
+  supervisor,
   dispatch,
   dragging,
   drop,
@@ -447,6 +440,8 @@ function BoardColumn({
   readonly projects: ReturnType<typeof useProjects>;
   readonly sending: readonly string[];
   readonly highlightedIds: readonly string[];
+  readonly followUps: Readonly<Record<string, TaskFollowUp>>;
+  readonly supervisor: TaskSupervisorActions | undefined;
   readonly dispatch: Dispatch;
   readonly dragging: string | null;
   readonly drop: DropTarget | null;
@@ -602,6 +597,8 @@ function BoardColumn({
                 showProject={showProject}
                 isSending={sending.includes(task.id)}
                 isHighlighted={highlightedIds.includes(task.id)}
+                followUp={followUps[task.id]}
+                supervisor={supervisor}
                 dispatch={dispatch}
                 isDragging={dragging === task.id}
                 onDragState={onDragState}
@@ -646,6 +643,8 @@ function TaskCard({
   showProject,
   isSending,
   isHighlighted,
+  followUp,
+  supervisor,
   dispatch,
   isDragging,
   onDragState,
@@ -660,6 +659,8 @@ function TaskCard({
   readonly showProject: boolean;
   readonly isSending: boolean;
   readonly isHighlighted: boolean;
+  readonly followUp: TaskFollowUp | undefined;
+  readonly supervisor: TaskSupervisorActions | undefined;
   readonly dispatch: Dispatch;
   readonly isDragging: boolean;
   readonly onDragState: (id: string | null) => void;
@@ -678,9 +679,23 @@ function TaskCard({
   const openDetail = () => board.store.setState({ detail: task.id });
   const startDispatch = () =>
     sendToAgent(task, sendButton.current ?? card.current);
+  const handOver = () => {
+    if (followUp?.isOpen) supervisor?.openFollowUp(followUp.id);
+    else if (supervisor) onError(supervisor.handOver(task.id));
+  };
   const moveTo = (column: TaskColumn) => onError(board.move(task.id, column));
   const menuEntries: ContextMenuEntry[] = [
     { id: "open", label: "打开详情", onSelect: openDetail },
+    ...(supervisor
+      ? [
+          {
+            id: "hand-over",
+            label: followUp?.isOpen ? "打开跟进项" : "交给 Supervisor",
+            icon: <BotIcon className="ui-icon-16" />,
+            onSelect: handOver,
+          },
+        ]
+      : []),
     {
       id: "dispatch",
       label: "新建会话处理",
@@ -769,6 +784,21 @@ function TaskCard({
           <div
             className={`absolute top-1.5 right-1.5 flex items-center rounded-control bg-surface ${confirming ? "" : "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"}`}
           >
+            {!confirming && supervisor && !isDone && !followUp?.isOpen && (
+              <IconButton
+                iconSize="compact"
+                type="button"
+                aria-label="交给 Supervisor"
+                {...hintTooltipProps("交给 Supervisor")}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  handOver();
+                }}
+                className={`rounded-control text-ink-soft hover:bg-surface-hover hover:text-ink ${keyboardFocusClass}`}
+              >
+                <BotIcon className="ui-icon-14" />
+              </IconButton>
+            )}
             {!confirming && (
               <IconButton
                 ref={sendButton}
@@ -803,6 +833,7 @@ function TaskCard({
         {(showProject && task.project) ||
         task.dueDate ||
         session ||
+        followUp ||
         isSending ? (
           <div className="mt-1.5 flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <DueBadge task={task} today={today} />
@@ -818,6 +849,14 @@ function TaskCard({
                 <span className="min-w-0 truncate">
                   {projects.name(task.project)}
                 </span>
+              </span>
+            )}
+            {followUp && supervisor && (
+              <span className="-ml-2">
+                <TaskFollowUpMark
+                  followUp={followUp}
+                  onOpen={supervisor.openFollowUp}
+                />
               </span>
             )}
             {isSending && !session && (

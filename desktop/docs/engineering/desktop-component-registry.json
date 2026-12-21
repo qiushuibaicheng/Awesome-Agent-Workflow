@@ -168,6 +168,12 @@
     },
     "targets": []
   },
+  "plugins/diagnostics/ui/SessionFilter.tsx": {
+    "definitions": {
+      "布局与操纵": ["SessionDot", "SessionFilter"]
+    },
+    "targets": []
+  },
   "plugins/diagnostics/ui/StorageSettings.tsx": {
     "definitions": {
       "编辑输入": ["ThresholdInput"],
@@ -270,6 +276,10 @@
     },
     "targets": []
   },
+  "plugins/documents/ui/WindowPreview.tsx": {
+    "definitions": { "内容与专用绘制": ["Block", "WindowPreview", "button"] },
+    "targets": []
+  },
   "plugins/documents/ui/file-tree/FileTreeList.tsx": {
     "definitions": {
       "导航与列表": [
@@ -317,6 +327,21 @@
       "registerDocumentPaths/pathResolvers/\"documents-html-source\"/Icon → shared/ui/icons.tsx#FileIcon"
     ]
   },
+  "plugins/experiments/index.ts": {
+    "definitions": {
+      "布局与操纵": ["apply/settings/\"experiments\"/View"]
+    },
+    "targets": [
+      "apply/settings/\"experiments\"/Icon → shared/ui/icons.tsx#SparklesIcon",
+      "apply/settings/\"experiments\"/View → (inline)"
+    ]
+  },
+  "plugins/experiments/ui/ExperimentsSettings.tsx": {
+    "definitions": {
+      "布局与操纵": ["ExperimentsSettings"]
+    },
+    "targets": []
+  },
   "plugins/git/ui/CodeReview.tsx": {
     "definitions": {
       "导航与列表": ["CodeReviewSidebar"],
@@ -330,23 +355,44 @@
     },
     "targets": []
   },
+  "plugins/git/ui/GitHistory.tsx": {
+    "definitions": { "内容与专用绘制": ["GitHistory"] },
+    "targets": []
+  },
   "plugins/git/ui/GitLineStats.tsx": {
     "definitions": {
       "布局与操纵": ["GitLineStats", "GitLineTotals"]
     },
     "targets": []
   },
-  "plugins/git/ui/GitPanel.tsx": {
+  "plugins/git/ui/GitBatch.tsx": {"definitions":{"布局与操纵":["GitBatch"]},"targets":[]},
+  "plugins/git/ui/GitActions.tsx": {
     "definitions": {
-      "导航与列表": ["GitFileTree"],
-      "布局与操纵": ["GitPanel"],
-      "内容与专用绘制": ["GitReview", "GitReview/renderChange"]
+      "布局与操纵": ["GitActions", "Suggest", "RemoteRow"],
+      "命令按钮": ["GitActions/action"],
+      "编辑输入": ["GitActions/input"]
     },
     "targets": []
   },
+  "plugins/git/ui/GitToolbar.tsx": {"definitions":{"布局与操纵":["GitToolbar","GitToolbar/plugins/git/ui/GitBatch.tsx#GitBatch@trigger","Toolbar"]},"targets":["GitToolbar/plugins/git/ui/GitBatch.tsx#GitBatch@trigger → (inline)"]},
+  "plugins/git/ui/GitWorkspace.tsx": {"definitions":{"布局与操纵":["CommitForm","PickFiles"]},"targets":[]},
+  "plugins/git/ui/GitEntry.tsx": {
+    "definitions": {
+      "导航与列表": ["BranchList", "GitEntry"]
+    },
+    "targets": []
+  },
+  "plugins/git/ui/GitPanel.tsx": {
+    "definitions": {
+      "导航与列表": ["GitFileTree"],
+      "布局与操纵": ["GitPanel","GitPanel/render"],
+      "内容与专用绘制": ["GitReview", "GitReview/renderChange"]
+    },
+    "targets": ["GitPanel/render → (inline)"]
+  },
   "plugins/git/ui/GitReviewDiff.tsx": {
     "definitions": {
-      "内容与专用绘制": ["GitReviewDiff", "GitReviewDiff/cell"]
+      "内容与专用绘制": ["GitReviewDiff", "GitReviewDiff/cell", "GitReviewDiff/spacer","useLineControls/(returned)"]
     },
     "targets": []
   },
@@ -448,6 +494,12 @@
       "导航与列表": ["McpServiceRow"],
       "选择控件": ["McpView/builtinToggle"],
       "命令按钮": ["McpView/testButton"]
+    },
+    "targets": []
+  },
+  "plugins/mcp/ui/ProjectMcpStatus.tsx": {
+    "definitions": {
+      "状态与统计": ["ProjectMcpStatus"]
     },
     "targets": []
   },
@@ -619,18 +671,18 @@
     },
     "targets": []
   },
+  "plugins/project/conversation/ui/NativeTaskProgress.tsx": {
+    "definitions": {
+      "状态与统计": ["NativeTaskProgress", "TaskIndicator"],
+      "导航与列表": ["NativeTaskProgress/rows"]
+    },
+    "targets": []
+  },
   "plugins/project/conversation/ui/OrdinaryToolCallCard.tsx": {
     "definitions": {
       "布局与操纵": ["OrdinaryToolCallCard"]
     },
-    "targets": [
-      "edit → shared/ui/icons.tsx#PencilIcon",
-      "execute → shared/ui/icons.tsx#SquareTerminalIcon",
-      "fetch → shared/ui/icons.tsx#GlobeIcon",
-      "other → shared/ui/icons.tsx#WrenchIcon",
-      "read → shared/ui/icons.tsx#SearchIcon",
-      "search → shared/ui/icons.tsx#SearchIcon"
-    ]
+    "targets": []
   },
   "plugins/project/conversation/ui/PlanCard.tsx": {
     "definitions": {
@@ -762,6 +814,12 @@
     },
     "targets": []
   },
+  "plugins/project/conversation/ui/ActionRow.tsx": {
+    "definitions": {
+      "布局与操纵": ["ActionRow"]
+    },
+    "targets": []
+  },
   "plugins/project/conversation/ui/WorkGroupCard.tsx": {
     "definitions": {
       "布局与操纵": ["WorkGroupCard"]
@@ -780,11 +838,30 @@
     },
     "targets": []
   },
+  "plugins/project/conversation/ui/toolAction.ts": {
+    "definitions": {
+      "布局与操纵": ["FileLabels"]
+    },
+    "targets": []
+  },
   "plugins/project/conversation/ui/useExpansionState.ts": {
     "definitions": {
       "布局与操纵": ["ExpansionScope"]
     },
     "targets": []
+  },
+  "plugins/project/conversation/ui/workSummary.ts": {
+    "definitions": {},
+    "targets": [
+      "edit → shared/ui/icons.tsx#PencilIcon",
+      "execute → shared/ui/icons.tsx#SquareTerminalIcon",
+      "fetch → shared/ui/icons.tsx#GlobeIcon",
+      "other → shared/ui/icons.tsx#WrenchIcon",
+      "read → shared/ui/icons.tsx#SearchIcon",
+      "search → shared/ui/icons.tsx#SearchIcon",
+      "subagent → shared/ui/icons.tsx#BotIcon",
+      "thought → shared/ui/icons.tsx#BrainIcon"
+    ]
   },
   "plugins/project/interactions/ui/ApprovalModal.tsx": {
     "definitions": {
@@ -817,6 +894,8 @@
     },
     "targets": []
   },
+  "plugins/project/ui/CloneProject.tsx": {"definitions":{"布局与操纵":["CloneProject"]},"targets":[]},
+  "plugins/git/ui/WorktreePicker.tsx": {"definitions":{"布局与操纵":["WorktreePicker"]},"targets":[]},
   "plugins/project/ui/AddProjectPanel.tsx": {
     "definitions": {
       "布局与操纵": ["AddProjectPanel"],
@@ -942,6 +1021,12 @@
     },
     "targets": []
   },
+  "plugins/project/ui/SessionChildren.tsx": {
+    "definitions": {
+      "导航与列表": ["SessionChildren"]
+    },
+    "targets": []
+  },
   "plugins/project/ui/SessionForkDialog.tsx": {
     "definitions": {
       "提示与确认": ["SessionForkDialog"]
@@ -1041,10 +1126,13 @@
         "apply/Sidebar",
         "apply/exitDetails/\"project-approvals\"/View",
         "apply/renderAddProjectForm",
-        "apply/renderEditProjectForm"
+        "apply/renderEditProjectForm",
+        "apply/ConversationPage",
+        "apply/ConversationView"
       ]
     },
     "targets": [
+      "apply/ConversationView → plugins/project/ui/workbench.ts#apply/ConversationView",
       "apply/collapsedHeaderActions/\"new-session\"/View → withProjectView(NewSessionHeaderAction, projectView)",
       "apply/exitDetails/\"project-approvals\"/View → (inline)",
       "apply/headers/header.id/Banner → header.Banner && withProjectView(header.Banner, projectView)",
@@ -1066,7 +1154,9 @@
       "状态与统计": ["ProjectExitDetails"],
       "布局与操纵": [
         "createProjectPages/OverviewPage",
-        "createProjectPages/SessionPage"
+        "createProjectPages/SessionPage",
+        "createConversationPage/SessionPage",
+        "createProjectPages/ConversationPage"
       ],
       "导航与列表": ["createProjectSidebar/ProjectSidebar"]
     },
@@ -1166,12 +1256,14 @@
   "plugins/scheduledTasks/index.ts": {
     "definitions": {
       "布局与操纵": [
+        "apply/TaskEditor",
         "apply/settings/\"scheduled-tasks\"/View",
         "apply/sidebar/section/View",
         "apply/sidebar/section/WorkArea"
       ]
     },
     "targets": [
+      "apply/TaskEditor → (inline)",
       "apply/settings/\"scheduled-tasks\"/Icon → shared/ui/icons.tsx#ClockIcon",
       "apply/settings/\"scheduled-tasks\"/View → (inline)",
       "apply/sidebar/section/Icon → shared/ui/icons.tsx#ClockIcon",
@@ -1200,17 +1292,6 @@
       "apply/sidebar/section/View → (inline)",
       "apply/sidebar/section/WorkArea → (inline)"
     ]
-  },
-  "plugins/taskBoard/assistant/AssistantPane.tsx": {
-    "definitions": {
-      "布局与操纵": [
-        "AssistantPane",
-        "QuickActionsManager",
-        "TaskScopePicker",
-        "TaskScopePicker/scopeButton"
-      ]
-    },
-    "targets": []
   },
   "plugins/taskBoard/ui/BoardViews.tsx": {
     "definitions": {
@@ -1250,6 +1331,176 @@
     "definitions": {
       "布局与操纵": ["TimelineView", "TimelineHeader", "EdgeHandle"],
       "内容与专用绘制": ["TimelineRow"]
+    },
+    "targets": []
+  },
+  "plugins/taskBoard/ui/TaskFollowUpMark.tsx": {
+    "definitions": {
+      "状态与统计": ["TaskFollowUpMark"]
+    },
+    "targets": []
+  },
+  "plugins/supervisor/index.ts": {
+    "definitions": {
+      "布局与操纵": [
+        "apply/sidebar/section/View",
+        "apply/sidebar/section/WorkArea"
+      ]
+    },
+    "targets": [
+      "apply/\"supervisor\"/Icon → shared/ui/icons.tsx#BotIcon",
+      "apply/View → plugins/project/service.ts#ConversationView",
+      "apply/View → undefined",
+      "apply/sidebar/section/Icon → shared/ui/icons.tsx#BotIcon",
+      "apply/sidebar/section/View → (inline)",
+      "apply/sidebar/section/WorkArea → (inline)"
+    ]
+  },
+  "plugins/supervisor/ui/FollowUpDetail.tsx": {
+    "definitions": {
+      "布局与操纵": [
+        "FollowUpDetail",
+        "FollowUpDetail/textField",
+        "Field",
+        "ArrangementField",
+        "RelatedRow"
+      ],
+      "内容与专用绘制": [
+        "Situation",
+        "Basis",
+        "References",
+        "History",
+        "Trace",
+        "ReadText",
+        "Arrangement",
+        "ArrangedFacts"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/supervisor/ui/LedgerView.tsx": {
+    "definitions": {
+      "布局与操纵": [
+        "PendingPermissions",
+        "LedgerView",
+        "Stances",
+        "Rules",
+        "RuleRow",
+        "Permissions",
+        "GroupCard",
+        "RecordRow"
+      ],
+      "内容与专用绘制": ["Scope", "sectionTitle", "Input", "Detail", "Change"]
+    },
+    "targets": []
+  },
+  "plugins/supervisor/ui/OversightControl.tsx": {
+    "definitions": {
+      "布局与操纵": ["OversightControl", "Settings"]
+    },
+    "targets": []
+  },
+  "plugins/supervisor/ui/RuleLink.tsx": {
+    "definitions": {
+      "编辑输入": ["RuleLink"]
+    },
+    "targets": []
+  },
+  "plugins/supervisor/ui/ReplyForm.tsx": {
+    "definitions": {
+      "编辑输入": ["ReplyForm", "MessageForm"]
+    },
+    "targets": []
+  },
+  "plugins/supervisor/ui/SchedulesView.tsx": {
+    "definitions": {
+      "布局与操纵": ["SchedulesView", "RuleRow", "RunCard"]
+    },
+    "targets": []
+  },
+  "plugins/supervisor/ui/SessionAsk.tsx": {
+    "definitions": {
+      "布局与操纵": ["SessionAsk"]
+    },
+    "targets": []
+  },
+  "plugins/supervisor/ui/SessionPicker.tsx": {
+    "definitions": {
+      "选择控件": [
+        "SessionPicker",
+        "SessionChoices",
+        "WorkflowChoices",
+        "Choice"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/supervisor/ui/SupervisorSidebar.tsx": {
+    "definitions": {
+      "导航与列表": ["SupervisorSidebar", "SupervisorSidebar/row"]
+    },
+    "targets": [
+      "SupervisorSidebar/shared/ui/SidebarCreateButton.tsx#SidebarCreateButton@Icon → shared/ui/icons.tsx#PlusIcon"
+    ]
+  },
+  "plugins/supervisor/ui/QuickActionsManager.tsx": {
+    "definitions": { "布局与操纵": ["QuickActionsManager"] },
+    "targets": []
+  },
+  "plugins/supervisor/ui/SupervisorChat.tsx": {
+    "definitions": { "布局与操纵": ["SupervisorChat"] },
+    "targets": []
+  },
+  "plugins/supervisor/ui/SupervisorWorkspace.tsx": {
+    "definitions": {
+      "布局与操纵": [
+        "SupervisorWorkspace",
+        "Notices",
+        "FollowUpList",
+        "SidePanel"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/supervisor/ui/BriefView.tsx": {
+    "definitions": {
+      "布局与操纵": ["BriefView", "Group", "DecisionRow"],
+      "命令按钮": ["DecisionRow/action"]
+    },
+    "targets": []
+  },
+  "plugins/supervisor/ui/FollowUpCard.tsx": {
+    "definitions": {
+      "命令按钮": ["EditButton"],
+      "布局与操纵": ["FollowUpCard"],
+      "内容与专用绘制": ["GroupTitle"]
+    },
+    "targets": []
+  },
+  "plugins/supervisor/ui/followUpParts.tsx": {
+    "definitions": {
+      "命令按钮": [
+        "ActionIcon",
+        "DropButton",
+        "PrimaryActions",
+        "PrimaryActions/action",
+        "PrimaryActions/handBack",
+        "PrimaryActions/pause",
+        "PrimaryActions/reply",
+        "PauseButton",
+        "SessionButton",
+        "TaskLink"
+      ],
+      "布局与操纵": ["ProjectPicker", "ArrangementPicker"],
+      "导航与列表": ["SourcesToggle", "SourceList"],
+      "状态与统计": ["ProjectTag", "StatusMark", "BusyNote", "Checklist"],
+      "内容与专用绘制": ["Unsure", "SourceGlyph"]
+    },
+    "targets": []
+  },
+  "plugins/supervisor/ui/supervisorHooks.ts": {
+    "definitions": {
+      "布局与操纵": ["SupervisorUiContext"]
     },
     "targets": []
   },
@@ -1466,7 +1717,7 @@
   "plugins/updates/ui/DesktopUpdate.tsx": {
     "definitions": {
       "命令按钮": ["UpdateButton"],
-      "布局与操纵": ["UpdateController", "UpdateSettings"]
+      "布局与操纵": ["DownloadSummary", "UpdateController", "UpdateSettings"]
     },
     "targets": []
   },
@@ -2052,6 +2303,7 @@
         "buildMarkdownComponents/th",
         "buildMarkdownComponents/tr",
         "buildMarkdownComponents/ul",
+        "fileLabel",
         "renderTextBlockReferences",
         "trimTrailingNewlinesInCodeTree"
       ]
@@ -2115,6 +2367,12 @@
   "shared/ui/PageVisibility.ts": {
     "definitions": {
       "布局与操纵": ["PageVisibility"]
+    },
+    "targets": []
+  },
+  "shared/ui/SessionInventory.tsx": {
+    "definitions": {
+      "状态与统计": ["SessionInventory"]
     },
     "targets": []
   },
@@ -2259,7 +2517,7 @@
   },
   "shared/ui/file-icons/fileDisplay.tsx": {
     "definitions": {
-      "图标与内容标识": ["FileDisplayIcon", "GlyphMotif"]
+      "图标与内容标识": ["FileDisplayIcon"]
     },
     "targets": []
   },
@@ -2287,6 +2545,7 @@
         "ArrowRightIcon",
         "ArrowUpIcon",
         "BarChart3Icon",
+        "BanIcon",
         "BotIcon",
         "BrainIcon",
         "CalendarIcon",
@@ -2334,11 +2593,13 @@
         "PinIcon",
         "PinOffIcon",
         "PlayIcon",
+        "PauseIcon",
         "PlugIcon",
         "PlusIcon",
         "ProjectGlyph",
         "PuzzleIcon",
         "RefreshIcon",
+        "ReplyIcon",
         "SearchIcon",
         "SettingsIcon",
         "ShieldAlertIcon",

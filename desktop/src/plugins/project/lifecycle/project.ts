@@ -1,3 +1,4 @@
+import { pluginMessage } from "../../../shared/messageDisplay.ts";
 import { flushTextDrafts } from "../composer/draftStore.ts";
 import type { SessionHandoff } from "../conversation/types.ts";
 import type { SendOptions } from "../conversation/sessionStore.ts";
@@ -11,6 +12,7 @@ import { managedProjectStorage } from "./persistence.ts";
 import { flushContextUsageWrites } from "../conversation/contextUsageStorage.ts";
 import { sessionLogKey } from "../conversation/snapshotStorage.ts";
 import { queuePrefix } from "../conversation/queuePersistence.ts";
+import { createSessionActions } from "../sessions/sessionActions.ts";
 import { removeSessionTitles } from "../sessions/sessionTitles.ts";
 import { parseSessionPinKey } from "../sessions/sessionPin.ts";
 import { createLogger } from "../../../shared/logging/logger.ts";
@@ -22,8 +24,8 @@ import type { createAnnotationDraftStore } from "../composer/annotationDraftStor
 import { createAnnotationEditing } from "../composer/annotationEditing.ts";
 import type { ExitReason, WorkbenchLayout } from "../../workbench/types.ts";
 import type { HostDialogs } from "../../host/types.ts";
-import type { FormResponse } from "../../../contracts/acp/elicitation.ts";
-import type { ContentBlock } from "../../../contracts/acp/protocol.ts";
+import type { FormResponse } from "../../../contracts/agent/elicitation.ts";
+import type { ContentBlock } from "../../../contracts/agent/session.ts";
 import type { ForegroundSessionListener } from "../events.ts";
 import type { ForegroundSessionTarget } from "../conversation/viewState.ts";
 import type { QuestionDraft } from "../interactions/types.ts";
@@ -38,6 +40,7 @@ import type {
   ProjectConversation,
   ProjectWorkspace,
   ProjectSessions,
+  SessionPreambleProvider,
 } from "../service.ts";
 import { pathKey } from "../../../shared/panelPaths.ts";
 import type {
@@ -54,12 +57,16 @@ import { startSessionAutoArchiveScheduler } from "../sessions/sessionArchive.ts"
 import type { createWorkspaceStore } from "../workspace/workspaceStore.ts";
 import { createWorkspaceActivity } from "../workspace/workspaceActivity.ts";
 import { startNewSession } from "../sessions/sessionStart.ts";
+import { isPrivateWorkspace } from "../workspace/knownPaths.ts";
 import { projectConversationPageId } from "../workspace/pageIds.ts";
 import { openSessionFromEntry } from "../sessions/sessionEntry.ts";
 import { deliverToSession } from "../sessions/sessionDelivery.ts";
 import { SessionNavigationQueue } from "../sessions/sessionNavigationQueue.ts";
 import type { createProjectSessionIndexes } from "../sessions/sessionIndexes.ts";
-import type { AgentSwitchProgressListener } from "../types.ts";
+import type {
+  AgentRuntimeSwitch,
+  AgentSwitchProgressListener,
+} from "../types.ts";
 import { createEmbeddedSessionView } from "../conversation/ui/EmbeddedSessionView.tsx";
 
 interface ProjectSessionView {
@@ -80,6 +87,8 @@ export type ProjectOperations = Pick<ProjectWorkspace, "registerProject"> &
     | "busySessionIds"
     | "foregroundSessionSource"
     | "runtimeDebugSnapshot"
+    | "getSessionMcp"
+    | "readSessionCatalog"
     | "openSession"
     | "registerSessionTools"
     | "openPluginSession"
@@ -98,6 +107,8 @@ export type ProjectOperations = Pick<ProjectWorkspace, "registerProject"> &
       hasNativeDirectory?: boolean,
     ) => Promise<void>;
     closePluginSession?: ProjectSessions["closePluginSession"];
+    forkPluginSession?: ProjectSessions["forkPluginSession"];
+    askSessionCopy?: ProjectSessions["askSessionCopy"];
   } & Partial<Pick<ProjectSessions, "runBackgroundPrompt" | "backgroundPromptOptions">> & {
     attachPreloading(): () => void;
     beginDraft(path: string): SessionDraft;
@@ -113,12 +124,15 @@ export type ProjectOperations = Pick<ProjectWorkspace, "registerProject"> &
       replyId?: string,
       onStage?: SessionForkProgress["onStage"],
     ): Promise<string>;
+    reviewFork?: ProjectSessions["reviewFork"];
   };
 
 export class DesktopProject {
   readonly service: ProjectService;
   private readonly navigationQueue = new SessionNavigationQueue();
   private readonly sessionEntryListeners = new Set<(path: string) => void>();
+  private readonly sessionActions = createSessionActions();
+  private readonly preambles = new Set<SessionPreambleProvider>();
   private readonly statusViewOwner = createSessionStatusView();
   private readonly expansionOwner = createConversationExpansion();
   readonly expansion: ProjectService["conversation"]["expansion"] =
@@ -239,6 +253,8 @@ export class DesktopProject {
         archive: indexes.archiveView,
         groups: indexes.groups.snapshot,
         registerSessionGroups: () => indexes.groups.register(),
+        sessionActions: this.sessionActions.list,
+        registerSessionAction: this.sessionActions.register,
         excludeSessionsFromCatalog: (sessions) => indexes.catalog.excludeSessions(sessions, true),
         relocateProjectSessions: async (from, to) => {
           this.assertOpen();
@@ -249,6 +265,7 @@ export class DesktopProject {
         archiveWithNotice,
         unarchiveSession,
         startNewSession: this.startNewSession.bind(this),
+        lendForeground: this.lendForeground.bind(this),
         showConversation: this.showConversation.bind(this),
         runBackgroundPrompt: (request, observe) => {
           if (this.stopping || this.isExiting() || !this.operations.runBackgroundPrompt)
@@ -264,6 +281,7 @@ export class DesktopProject {
           this.sessionEntryListeners.add(listener);
           return () => { this.sessionEntryListeners.delete(listener); };
         },
+        reviewFork: operations.reviewFork,
         forkSession: async (target, title, replyId, progress) => {
           this.assertOpen();
           if (!this.operations.forkSession) throw new Error("当前会话无法分支");
@@ -294,15 +312,39 @@ export class DesktopProject {
         preloadSessionList: this.preloadSessionList.bind(this),
         openSession: this.openSession.bind(this),
         registerSessionTools: (provider) => this.operations.registerSessionTools(provider),
+        registerPreamble: (provider) => {
+          this.preambles.add(provider);
+          return () => {
+            this.preambles.delete(provider);
+          };
+        },
         openPluginSession: (options) => {
           this.assertOpen();
           return this.startSessionWork(() => this.operations.openPluginSession(options));
+        },
+        forkPluginSession: (options) => {
+          this.assertOpen();
+          const fork = this.operations.forkPluginSession;
+          return fork
+            ? this.startSessionWork(() => fork(options))
+            : Promise.reject(new Error("当前会话无法分支"));
+        },
+        askSessionCopy: (question) => {
+          this.assertOpen();
+          return (
+            this.operations.askSessionCopy?.(question) ??
+            Promise.reject(new Error("当前会话无法分支"))
+          );
         },
         closePluginSession: (target) =>
           this.operations.closePluginSession?.(target) ?? Promise.resolve(),
         pluginSessionReady: (target) => this.operations.pluginSessionReady(target),
         watchTurns: (target, listener) => this.operations.watchTurns(target, listener),
         watchEvents: (target, listener) => this.operations.watchEvents(target, listener),
+        markSessionRead: ({ workspacePath, agentKey, sessionId }) => {
+          if (sessionId)
+            indexes.activity.getState().read(workspacePath, sessionId, agentKey);
+        },
         recoverSession: this.recoverSession.bind(this),
         stopRecovery: this.stopRecovery.bind(this),
         switchAgent: this.switchAgent.bind(this),
@@ -320,10 +362,20 @@ export class DesktopProject {
             connectionFailure: state.connectionFailure,
             turnError: state.turnError?.message ?? null,
             agentCrashed: state.agentCrashed?.reason ?? null,
+            model: state.currentModelId
+              ? {
+                  id: state.currentModelId,
+                  name:
+                    state.availableModels.find(({ modelId }) => modelId === state.currentModelId)?.name ??
+                    state.currentModelId,
+                }
+              : null,
           };
         },
         foregroundSessionSource: (project) => this.operations.foregroundSessionSource?.(project),
         runtimeDebugSnapshot: this.runtimeDebugSnapshot.bind(this),
+        getSessionMcp: this.operations.getSessionMcp,
+        readSessionCatalog: this.operations.readSessionCatalog,
       },
       conversation: {
         promptSkills: this.operations.promptSkills,
@@ -516,6 +568,45 @@ export class DesktopProject {
     );
   }
 
+  /**
+   * 插件页面借用当前会话：返回归还函数。归还时当前会话还在私有工作区（用户没去别处开会话），
+   * 就回到借用前的项目会话，不切页面。
+   */
+  lendForeground(): () => void {
+    const before = this.foreground.session.getState();
+    const path = this.workspace.getState().activePath;
+    const previous = path && !isPrivateWorkspace(this.workspace.getState(), path)
+      ? { path, sessionId: before.activeSessionId, agentKey: before.agentKey }
+      : null;
+    return () => {
+      const layout = this.getLayout();
+      const workspace = this.workspace.getState();
+      // 用户已经去开别的会话（正在打开的也算）时不动。
+      if (!layout || !this.isActive() || !workspace.activePath ||
+          !isPrivateWorkspace(workspace, workspace.activePath) ||
+          this.foreground.session.getState().openingSessionId !== null)
+        return;
+      if (previous?.sessionId &&
+          this.focusSession(previous.path, previous.sessionId, previous.agentKey)) {
+        workspace.openWorkspace(previous.path);
+        return;
+      }
+      const page = layout.navigation.getState();
+      if (previous && page.viewId === projectConversationPageId &&
+          pathKey(page.contextPath ?? "") === pathKey(previous.path)) {
+        void startNewSession(
+          this,
+          layout,
+          previous.path,
+          () => !this.stopping && this.getLayout() === layout,
+          true,
+        );
+        return;
+      }
+      workspace.closeWorkspace();
+    };
+  }
+
   showConversation(path: string): void {
     const layout = this.getLayout();
     if (!layout || !this.isActive()) return;
@@ -668,9 +759,13 @@ export class DesktopProject {
     this.assertOpen();
     return this.operations.stopRecovery(target);
   }
-  switchAgent(agentId: string, onProgress?: AgentSwitchProgressListener): Promise<void> {
+  switchAgent(
+    agentId: string,
+    onProgress?: AgentSwitchProgressListener,
+    runtime?: AgentRuntimeSwitch,
+  ): Promise<void> {
     this.assertOpen();
-    return this.operations.switchAgent(agentId, onProgress);
+    return this.operations.switchAgent(agentId, onProgress, runtime);
   }
   removeProject(path: string, isCurrent = () => true): Promise<boolean> {
     this.assertOpen();
@@ -825,10 +920,32 @@ export class DesktopProject {
   ): boolean {
     if (this.isExiting()) return false;
     const session = this.session(target);
-    return (
-      !session.disposed &&
-      session.store.getState().sendPrompt(text, attachments, options)
-    );
+    if (session.disposed) return false;
+    const message = this.withPreamble(target, session, text, options);
+    return session.store
+      .getState()
+      .sendPrompt(message.text, attachments, message.options);
+  }
+  /** 会话的第一条消息带上登记的前言；插件自己组好显示方式的消息不再加。 */
+  private withPreamble(
+    target: SessionTarget,
+    session: { readonly store: { getState(): { readonly items: readonly { readonly kind: string }[] } } },
+    text: string,
+    options?: SendOptions,
+  ): { readonly text: string; readonly options?: SendOptions } {
+    if (options?.display || !text.trim()) return { text, options };
+    if (session.store.getState().items.some((item) => item.kind === "user"))
+      return { text, options };
+    for (const provide of this.preambles) {
+      const preamble = provide(target);
+      if (!preamble) continue;
+      const message = pluginMessage({ ...preamble, visible: text });
+      return {
+        text: message.text,
+        options: { ...options, display: message.display },
+      };
+    }
+    return { text, options };
   }
   steer(
     target: SessionTarget,
@@ -856,11 +973,12 @@ export class DesktopProject {
   ): boolean {
     if (this.isExiting()) return false;
     const session = this.session(target);
-    return (
-      !session.disposed &&
-      !session.store.getState().operationsBlocked &&
-      session.store.getState().enqueuePrompt(text, attachments, options)
-    );
+    if (session.disposed || session.store.getState().operationsBlocked)
+      return false;
+    const message = this.withPreamble(target, session, text, options);
+    return session.store
+      .getState()
+      .enqueuePrompt(message.text, attachments, message.options);
   }
   clearQueue(target: SessionTarget): void {
     const session = this.session(target);

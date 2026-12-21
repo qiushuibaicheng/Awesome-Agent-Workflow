@@ -15,6 +15,7 @@ declare module "cordis" {
 }
 
 export interface GitService extends Pick<GitHost, "status" | "diff"> {
+  readonly cloneRepository?: GitReviewNavigation["cloneRepository"];
   readonly reviewRailWidth: number;
   readonly githubViewedFiles: GithubViewedFiles;
   readonly githubReview?: GithubReviewWorkspace;
@@ -26,5 +27,8 @@ export interface GitService extends Pick<GitHost, "status" | "diff"> {
   query(this: void, project: string): ProjectGitQuery;
 }
 
+export { GitEntry } from "./ui/GitEntry.tsx";
 export { useProjectGit } from "./ui/useProjectGit.ts";
 export { gitPanelCompatibility } from "./config.ts";
+
+export { WorktreePicker } from "./ui/WorktreePicker.tsx";

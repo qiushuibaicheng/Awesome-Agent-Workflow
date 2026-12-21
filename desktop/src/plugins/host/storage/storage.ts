@@ -7,6 +7,7 @@ const configurationKeys = new Set([
   "aaw-desktop.settings.v1",
   "aaw-desktop/session-deletions.v1",
   "aaw-desktop/model-probe-sessions.v1",
+  "aaw-desktop/session-forks.v1",
   "aaw-desktop.auth.v1",
   "aaw-desktop.personal-tools.v1",
   "aaw-desktop/workspace/v1",
@@ -16,6 +17,13 @@ const configurationKeys = new Set([
   "aaw-desktop/scheduled-tasks.v1",
   "aaw-desktop/task-board.v1",
   "aaw-desktop/task-board-assistant.v1",
+  "aaw-desktop/supervisor.v1",
+  "aaw-desktop/supervisor-permissions.v1",
+  "aaw-desktop/supervisor-oversight.v1",
+  "aaw-desktop/supervisor-review.v1",
+  "aaw-desktop/supervisor-copies.v1",
+  "aaw-desktop/supervisor-view.v1",
+  "aaw-desktop/experiments.v1",
   "aaw-desktop/skill-packages.v1",
   // 工坊的两项设置（自定义项目根目录 + 每个工具项目最后用的那条会话）。
   // 以前漏在这里，于是它只写进了 WebView2 的 localStorage：搬资料目录、换机器、
@@ -171,6 +179,10 @@ function createNativeRecords(
       inFlight.set(key, value);
       void flush();
     },
+    adopt(values: Readonly<Record<string, string | null>>) {
+      // Rust 已在交接锁内验证并保存，不触发二次写入。
+      if (persisted) Object.assign(persisted, values);
+    },
     migrated(key: string) {
       return !!persisted && Object.hasOwn(persisted, key);
     },
@@ -218,6 +230,7 @@ export const desktopManagedStorage: HostManagedStorage = {
   isManagedKey: (key) =>
     isNativeConfigurationKey(key) || isConversationTextKey(key),
   conversationKeys: () => conversation.keys(),
+  adoptConversationDraft: (values) => conversation.adopt(values),
   configurationBytes: () => configuration.bytes(),
   configurationError: () => nativeConfigurationStatus.getState().error,
   conversationError: () => nativeConversationTextStatus.getState().error,

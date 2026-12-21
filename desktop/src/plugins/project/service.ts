@@ -1,10 +1,15 @@
+import type { Inventory } from "../agentRuntime/service.ts";
 import type { PromptSkills } from "./composer/promptSkills.ts";
+import type { RuntimeMcp } from "../../contracts/mcp/runtime.ts";
 import type { ProjectFolders, ProjectFolderSave } from "./workspace/types.ts";
 import type { ComponentType, ReactNode } from "react";
+import type { ProjectExtension } from "./ui/extension.ts";
 import type { SessionHandoff, SessionItem } from "./conversation/types.ts";
-import type { AcpSessionEvent } from "../acpRuntime/events.ts";
+import type { SessionEvent } from "../agentRuntime/events.ts";
 import type {
+  PluginForkOptions,
   PluginSessionOptions,
+  SessionCopyQuestion,
   SessionForkProgress,
   SessionTurnEvent,
 } from "./sessions/types.ts";
@@ -15,7 +20,7 @@ import type {
   SessionDeletionSnapshot,
 } from "./sessions/sessionDeletion.ts";
 export { projectConversationPageId, projectOverviewPageId } from "./workspace/pageIds.ts";
-export { knownWorkspacePaths } from "./workspace/knownPaths.ts";
+export { isPrivateWorkspace, knownWorkspacePaths } from "./workspace/knownPaths.ts";
 export { prepareProjectLauncher } from "./workspace/launcherContext.ts";
 import type { ForegroundSessionListener } from "./events.ts";
 import type { WorkspaceToolPaths, WorkspaceView } from "./workspace/types.ts";
@@ -30,7 +35,7 @@ import type { ProjectComposer } from "./composer/types.ts";
 import type {
   FormResponse,
   FormValues,
-} from "../../contracts/acp/elicitation.ts";
+} from "../../contracts/agent/elicitation.ts";
 import type { FormViewState } from "./interactions/form.ts";
 import type { QuestionDraft } from "./interactions/types.ts";
 import type {
@@ -39,10 +44,12 @@ import type {
   SessionArchiveState,
 } from "./sessions/indexTypes.ts";
 import type { ReadonlySnapshot } from "../../shared/state/readonlySnapshot.ts";
+import type { SessionAction } from "./sessions/sessionActions.ts";
 import type {
   SessionGroupPublisher,
   SessionGroupsState,
 } from "./sessions/sessionGroups.ts";
+export type { SessionAction } from "./sessions/sessionActions.ts";
 export type {
   SessionGroup,
   SessionGroupMember,
@@ -51,7 +58,9 @@ export type {
   SessionGroupStatus,
 } from "./sessions/sessionGroups.ts";
 export type {
+  PluginForkOptions,
   PluginSessionOptions,
+  SessionCopyQuestion,
   SessionTarget,
   SessionTurnEvent,
 } from "./sessions/types.ts";
@@ -69,7 +78,7 @@ export type {
   SessionToolProvider,
 } from "./sessions/sessionTools.ts";
 import type { ExitReason } from "../workbench/types.ts";
-import type { ContentBlock } from "../../contracts/acp/protocol.ts";
+import type { ContentBlock } from "../../contracts/agent/session.ts";
 import type { DocumentAnnotation } from "../documents/types.ts";
 import type {
   BackgroundPrompt,
@@ -80,6 +89,7 @@ import type {
 } from "./sessions/types.ts";
 import type {
   AnnotationDraftTarget,
+  AgentRuntimeSwitch,
   AgentSwitchProgressListener,
   ProjectCloseParticipant,
   ProjectPreferences,
@@ -96,8 +106,42 @@ import type {} from "cordis";
 declare module "cordis" {
   interface Context {
     project: ProjectService;
+    projectViews: ProjectViews;
   }
 }
+
+/** 主会话视图的参数。 */
+export interface ProjectConversationViewProps {
+  /** 当前会话所在的工作区（私有工作区的插件页面用）。 */
+  readonly workspacePath: string;
+  /** 给了就用它代替项目界面共用的扩展位；null 表示不显示。 */
+  readonly extension?: ProjectExtension | null;
+  /** 空会话下方的建议，点了填进输入框；不给时用项目会话的默认建议。 */
+  readonly draftPrompts?: readonly {
+    readonly label: string;
+    readonly text: string;
+  }[];
+}
+
+/** 项目界面提供给其他插件的视图（由 project-workbench 提供）。 */
+export interface ProjectViews {
+  /**
+   * 主会话视图：和项目会话页是同一个，显示当前会话，带提问、授权和工具卡片。
+   * 用在私有工作区的插件页面上；显示哪个会话由调用方先切好。
+   */
+  readonly ConversationView: ComponentType<ProjectConversationViewProps>;
+}
+
+/** 会话前言：附在第一条消息后面、默认收起的说明。 */
+export interface SessionPreamble {
+  readonly source: string;
+  readonly foldLabel: string;
+  readonly folded: string;
+}
+
+export type SessionPreambleProvider = (
+  target: SessionTarget,
+) => SessionPreamble | undefined;
 
 export interface ProjectWorkspace {
   readonly workspace: WorkspaceView;
@@ -106,6 +150,8 @@ export interface ProjectWorkspace {
     listener: () => void,
   ) => () => void;
   readonly selectWorkspace: (path: string) => void;
+  /** 登记私有工作区（不是用户的项目）：能打开、能有会话，不进项目列表。 */
+  readonly registerPrivateWorkspace: (path: string) => () => void;
   readonly openWorkspace: (path?: string) => void;
   readonly closeWorkspace: () => void;
   readonly togglePinned: (path: string) => void;
@@ -170,10 +216,18 @@ export interface ProjectSessions extends Pick<
    * 发布方按项目路径整体替换自己的分组，dispose 时撤下全部分组。
    */
   registerSessionGroups(): SessionGroupPublisher;
+  /** 会话右键菜单上由其他插件登记的动作；打开菜单时现取。 */
+  sessionActions(): readonly SessionAction[];
+  registerSessionAction(action: SessionAction): () => void;
   readonly dismissArchiveNotice: SessionArchiveState["dismissNotice"];
   readonly archiveWithNotice: SessionArchiveState["archiveWithNotice"];
   readonly unarchiveSession: SessionArchiveState["unarchiveSession"];
   startNewSession(path: string): Promise<StartSessionResult>;
+  /**
+   * 插件页面借用当前会话（之后在私有工作区里开会话、原地显示），返回归还函数：
+   * 归还时如果当前会话还在私有工作区，就回到借用前的项目会话，不切页面。
+   */
+  lendForeground(): () => void;
   runBackgroundPrompt(
     request: BackgroundPrompt,
     observe: (
@@ -203,17 +257,31 @@ export interface ProjectSessions extends Pick<
     replyId?: string,
     progress?: SessionForkProgress,
   ): Promise<void>;
+  /** 核对候选分支。未选中候选时仅结束待核对记录，绝不重新创建。 */
+  reviewFork?(target: SessionTarget, childId?: string): Promise<void>;
   /**
    * 登记会话附加工具（ADR 037）：会话新建、打开或重连时，应用问各登记方这个
    * 会话要额外装哪些 MCP 工具（如工作流的交结果工具）。返回的函数撤销登记。
    */
   registerSessionTools(provider: SessionToolProvider): () => void;
   /**
+   * 登记会话前言：会话发第一条消息时，把返回的说明收起来附在这条消息后面，
+   * 人能展开看到。用于私有工作区里的会话（例如 Supervisor 的工作说明）。
+   */
+  registerPreamble(provider: SessionPreambleProvider): () => void;
+  /**
    * 插件打开（新建或恢复）一个普通会话（ADR 037）：会话由应用持有，出现在
    * 侧栏，用户可以直接对话；打开时不抢前台。返回会话地址；失败时抛出原因。
    * 发消息用 conversation.send（带 display 选项），轮次进展用 watchTurns。
    */
   openPluginSession(options: PluginSessionOptions): Promise<SessionTarget>;
+  /**
+   * 从一个会话分出新会话，带着它到此刻为止的内容；原会话不变，也不切换前台。
+   * 已经分出来、只是没能载入时同样返回地址，再用 openPluginSession 打开。
+   */
+  forkPluginSession?(options: PluginForkOptions): Promise<SessionTarget>;
+  /** 向会话的临时只读副本提问，返回它的回答；原会话不变。 */
+  askSessionCopy?(question: SessionCopyQuestion): Promise<string>;
   /** 释放由插件打开的临时会话（取消进行中的轮次并归还连接池租约）。 */
   closePluginSession?(target: SessionTarget): Promise<void>;
   /**
@@ -229,11 +297,13 @@ export interface ProjectSessions extends Pick<
     target: SessionTarget,
     listener: (event: SessionTurnEvent) => void,
   ): () => void;
+  /** 会话的结果已经在别处看过，去掉它的未读标记。 */
+  markSessionRead?(target: SessionTarget): void;
   /** 订阅一个会话的原始事件（Agent 的消息、工具调用、计划等）。返回的函数取消订阅。 */
   watchEvents(
     this: void,
     target: SessionTarget,
-    listener: (event: AcpSessionEvent) => void,
+    listener: (event: SessionEvent) => void,
   ): () => void;
   deliverToSession(
     path: string,
@@ -263,12 +333,15 @@ export interface ProjectSessions extends Pick<
   switchAgent(
     agentId: string,
     onProgress?: AgentSwitchProgressListener,
+    runtime?: AgentRuntimeSwitch,
   ): Promise<void>;
   subscribeSessionActivity(listener: ForegroundSessionListener): () => void;
   hasRunningSessions(includePending?: boolean): boolean;
   busySessionIds(agentKey?: string, path?: string): ReadonlySet<string>;
   /** 只读读取当前窗口已打开会话的内存消息与卡点状态；未打开时返回 undefined。 */
   readLiveSession?(target: SessionTarget): LiveSessionSnapshot | undefined;
+  getSessionMcp?(this: void, workspace: string): RuntimeMcp | undefined;
+  readSessionCatalog?(this: void, sessionId: string, kind: "tools" | "skills"): Promise<Inventory>;
   runtimeDebugSnapshot(): readonly ProjectRuntimeDebugEntry[];
 }
 
@@ -279,6 +352,8 @@ export interface LiveSessionSnapshot {
   readonly connectionFailure: string | null;
   readonly turnError: string | null;
   readonly agentCrashed: string | null;
+  /** 会话现在用的模型；Agent 没有报告时为 null。 */
+  readonly model: { readonly id: string; readonly name: string } | null;
 }
 
 export interface EmbeddedSessionProps {
@@ -290,7 +365,7 @@ export interface EmbeddedSessionProps {
   readonly hideHeader?: boolean;
   readonly runningText?: string;
   readonly ariaLabel?: string;
-  /** 可选自定义发送逻辑（如事务助理按勾选任务注入范围）；未传时直接走 conversation.send。 */
+  /** 可选自定义发送逻辑（如 Supervisor 按勾选任务注入范围）；未传时直接走 conversation.send。 */
   readonly onSend?: (text: string) => boolean | void | Promise<unknown>;
 }
 

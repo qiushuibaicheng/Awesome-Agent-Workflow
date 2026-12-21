@@ -5,6 +5,7 @@ import postcss from "postcss";
 import { expect, it } from "vitest";
 
 const rawSvg = new Map([
+  ["plugins/git/ui/GitHistory.tsx", "0 0 ${x(node.width)} 40"],
   ["shared/ui/UiIcon.tsx", "ui-icon"],
   ["plugins/diagnostics/ui/ResourceReport.tsx", "0 0 600 160"],
   ["plugins/diagnostics/ui/perf/MemoryChart.tsx", "0 0 ${WIDTH} ${HEIGHT}"],
@@ -133,6 +134,13 @@ it("routes desktop glyphs, text and control heights through scalable UI styles",
       continue;
     }
 
+    // Plain TS has no JSX. Keep escaped literals for TypeScript to decode.
+    if (
+      file.endsWith(".ts") &&
+      !/fontSize|font-size|text-|[▶▷▸▹▾▿▼▽►◄▴▲◀◂\\]/.test(source)
+    ) {
+      continue;
+    }
     const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
     const iconAliases = new Set<string>();
     for (const statement of ast.statements) {
@@ -186,6 +194,14 @@ it("routes desktop glyphs, text and control heights through scalable UI styles",
         if (isControl && fixedControlHeight.test(classes)) {
           report(node, "use a minimum height so control contents can grow");
         }
+      }
+      if (
+        (ts.isJsxText(node) ||
+          ts.isStringLiteral(node) ||
+          ts.isTemplateLiteralToken(node)) &&
+        /[▶▷▸▹▾▿▼▽►◄▴▲◀◂]/.test(node.text)
+      ) {
+        report(node, "use a shared Chevron icon instead of a text triangle");
       }
       if (ts.isStringLiteral(node) || ts.isTemplateLiteralToken(node)) {
         const value = node.text;

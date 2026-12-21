@@ -1,3 +1,5 @@
+import * as agentRuntimePlugin from "../plugins/agentRuntime/index.ts";
+import * as codeagentSdkPlugin from "../plugins/codeagentSdk/index.ts";
 import { Context } from "cordis";
 import { settingsStorageCategory } from "../plugins/diagnostics/service.ts";
 import { installDesktopFoundation } from "./foundation.ts";
@@ -28,6 +30,9 @@ import * as browserPlugin from "../plugins/browser/index.ts";
 import * as remoteProjectPlugin from "../plugins/remoteProject/index.ts";
 import * as scheduledTasksPlugin from "../plugins/scheduledTasks/index.ts";
 import * as taskBoardPlugin from "../plugins/taskBoard/index.ts";
+import * as supervisorPlugin from "../plugins/supervisor/index.ts";
+import * as experimentsPlugin from "../plugins/experiments/index.ts";
+import { bindExperiments } from "./experiments.ts";
 import * as visualPlugin from "../plugins/visual/index.ts";
 import { desktopPanelLayouts } from "./panelLayouts.ts";
 import { bindWorkbenchResume } from "./workbenchResume.ts";
@@ -61,6 +66,7 @@ export function createDesktopRuntime(
           (() => ({
             ...diagnosticsSnapshot(),
             connections: context.acpConnection?.diagnostics() ?? [],
+            agentRuntimes: context.agentRuntime?.diagnostics() ?? [],
           })),
         async (id) => context.acpConnection?.probe(id),
       );
@@ -84,8 +90,10 @@ export function createDesktopRuntime(
           : undefined,
       });
       await context.plugin(acpConnectionPlugin);
+      await context.plugin(agentRuntimePlugin);
       await context.plugin(agentsPlugin);
       await context.plugin(acpRuntimePlugin);
+      await context.plugin(codeagentSdkPlugin);
       await context.plugin(projectPlugin, {
         operations,
         getLayout: () => context.workbench,
@@ -112,6 +120,9 @@ export function createDesktopRuntime(
       await contribute?.(context);
       await context.plugin(scheduledTasksPlugin);
       await context.plugin(taskBoardPlugin);
+      // 实验性功能默认关闭，在设置里打开后才装上。
+      await context.plugin(experimentsPlugin);
+      await bindExperiments(context, { supervisor: supervisorPlugin });
       context.project.sessions.resumePendingDeletions?.();
       if (options.observeWindowClose)
         context.effect(
@@ -122,6 +133,8 @@ export function createDesktopRuntime(
         ...foundation,
         acpConnection: context.acpConnection,
         acpRuntime: context.acpRuntime,
+        agentRuntime: context.agentRuntime,
+        codeagentSdk: context.codeagentSdk,
         project: context.project,
         agents: context.agents,
         workbench: context.workbench,
@@ -157,7 +170,7 @@ export function createDesktopRuntime(
           errors.push(error);
         }
         try {
-          await context.acpRuntime?.shutdown(options);
+          await context.agentRuntime?.shutdown(options);
         } catch (error) {
           errors.push(error);
         }

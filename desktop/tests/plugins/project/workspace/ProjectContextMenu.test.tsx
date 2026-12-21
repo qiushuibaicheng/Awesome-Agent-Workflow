@@ -257,6 +257,36 @@ describe("ContextMenu × ProjectTree 行键控", () => {
     expect(within(sessionMenu).getAllByRole("separator")).toHaveLength(1);
   });
 
+  it("V19–20 待核对入口展开同名候选，按 ID 打开且不重发", async () => {
+    const forkSession = vi.fn();
+    const openSessionFromEntry = vi.fn().mockResolvedValue(undefined);
+    const reviewFork = vi.fn().mockResolvedValue(undefined);
+    indexes.catalog.setState({
+      agentKey: "codeagent",
+      supportsFork: true,
+      sessionsByPath: {
+        [PATH]: [{
+          id: "source", title: "会话 · 甲", updatedAt: null,
+          pendingFork: {},
+          children: ["task", "branch"].map((id) => ({ id, title: "相同标题", updatedAt: null })),
+        }],
+      },
+    });
+    fixture.register({
+      sessions: { ...indexes, forkSession, openSessionFromEntry, reviewFork },
+      projects: { workspace: useWorkspaceStore },
+    });
+    render(<ProjectTree />, { wrapper: fixture.Wrapper });
+    const review = screen.getByRole("button", { name: /分支待核对/ });
+    expect(review).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(review);
+    expect(screen.getAllByText("相同标题")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: /打开.*branch/ }));
+    await waitFor(() => expect(openSessionFromEntry).toHaveBeenCalledWith(PATH, "branch"));
+    expect(forkSession).not.toHaveBeenCalled();
+    expect(reviewFork).not.toHaveBeenCalled();
+  });
+
   it("会话右键确认后才分支整段历史", async () => {
     const forkSession = vi.fn().mockResolvedValue(undefined);
     indexes.catalog.setState({
@@ -286,6 +316,36 @@ describe("ContextMenu × ProjectTree 行键控", () => {
         expect.any(Object),
       ),
     );
+  });
+
+  it("会话菜单显示其他插件登记的动作，撤销后不再出现", () => {
+    const run = vi.fn();
+    indexes.catalog.setState({
+      agentKey: "chrys",
+      sessionsByPath: {
+        [PATH]: [{ id: "s", title: "会话 · 甲", updatedAt: null }],
+      },
+    });
+    const stop = indexes.registerSessionAction({
+      id: "hand",
+      label: "交给 Supervisor",
+      Icon: () => null,
+      run,
+    });
+    render(<ProjectTree />, { wrapper: fixture.Wrapper });
+    const row = screen.getByRole("button", { name: /会话 · 甲/ });
+    fireEvent.contextMenu(row);
+    fireEvent.click(screen.getByRole("menuitem", { name: "交给 Supervisor" }));
+    expect(run).toHaveBeenCalledExactlyOnceWith({
+      workspacePath: PATH,
+      sessionId: "s",
+      title: "会话 · 甲",
+    });
+    stop();
+    fireEvent.contextMenu(row);
+    expect(
+      screen.queryByRole("menuitem", { name: "交给 Supervisor" }),
+    ).toBeNull();
   });
 
   it("会话菜单根据握手能力显示分支入口", () => {

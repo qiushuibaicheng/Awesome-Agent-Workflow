@@ -31,9 +31,10 @@ import {
   isRemoteProjectPath,
   pathKey,
   parseRemoteProjectPath,
+  preferredPath,
 } from "../../../shared/panelPaths.ts";
 import { basenameOf } from "../../../shared/workspaceText.ts";
-import { knownWorkspacePaths } from "./knownPaths.ts";
+import { isPrivateWorkspace, knownWorkspacePaths } from "./knownPaths.ts";
 import type { HostStorage } from "../../host/types.ts";
 import { defaultToolPaths, emptyWorkspace } from "./types.ts";
 import type {
@@ -46,9 +47,6 @@ import type {
   WorkspaceToolPaths,
 } from "./types.ts";
 
-
-/** 最近打开列表上限。 */
-const RECENT_LIMIT = 8;
 
 /** localStorage 持久化键（带版本号，形状变更时升版本）。 */
 const STORAGE_KEY = "aaw-desktop/workspace/v1";
@@ -238,22 +236,38 @@ function serializeWorkspace(state: WorkspaceSnapshot): string {
   return JSON.stringify(payload);
 }
 
-/** 已有项目原位更新时间；只有新增项目置顶，避免切换时侧栏跳动。 */
+/** 项目登记的真实路径；没登记过时原样返回。 */
+function registeredPath(recent: readonly WorkspaceEntry[], path: string): string {
+  const key = pathKey(path);
+  const entry = recent.find((item) => pathKey(item.path) === key);
+  return entry ? preferredPath(entry.path, path) : path;
+}
+
+/**
+ * 已有项目原位更新时间；只有新增项目置顶，避免切换时侧栏跳动。
+ * 这份列表就是项目列表，不设上限：项目只在用户移除时消失。
+ */
 function withRecentEntry(
   recent: readonly WorkspaceEntry[],
   path: string,
-  configured?: WorkspaceSnapshot["projectFolders"],
   lastOpenedAt = new Date().toISOString(),
 ): readonly WorkspaceEntry[] {
   const key = pathKey(path);
   if (recent.some((entry) => pathKey(entry.path) === key)) {
     return recent.map((entry) =>
-      pathKey(entry.path) === key ? { ...entry, lastOpenedAt } : entry,
+      pathKey(entry.path) === key
+        ? { ...entry, path: preferredPath(entry.path, path), lastOpenedAt }
+        : entry,
     );
   }
-  return [{ path, lastOpenedAt }, ...recent].filter(
-    (entry, index) => index < RECENT_LIMIT || configured?.[pathKey(entry.path)],
-  );
+  return [{ path, lastOpenedAt }, ...recent];
+}
+
+function assertPrimaryAvailable(state: WorkspaceSnapshot, path: string, except?: string) {
+  const root = pathKey(projectFolderPath(path));
+  if (knownWorkspacePaths(state).some((item) =>
+    pathKey(item) !== pathKey(except ?? "") && pathKey(projectFolderPath(item)) === root,
+  )) throw new Error("这个主目录已有项目，请打开已有项目");
 }
 
 function prepareRegistration(state: WorkspaceSnapshot, path: string, folders?: ProjectFolders) {
@@ -262,6 +276,7 @@ function prepareRegistration(state: WorkspaceSnapshot, path: string, folders?: P
   const config = folders ? normalizeProjectFolders(primary, folders) : undefined;
   if (config && findProjectByFolders(state, primary, config.relatedPaths))
     throw new Error("这个主目录和关联目录的组合已有项目");
+  assertPrimaryAvailable(state, primary, config ? undefined : primary);
   const saved = config && findProjectByFolders(
     state, primary, config.relatedPaths, undefined, Object.keys(state.projectFolders ?? {}),
   );
@@ -273,13 +288,15 @@ function prepareRegistration(state: WorkspaceSnapshot, path: string, folders?: P
     apply: (current: WorkspaceSnapshot) => ({
       selectedPath: target,
       removedProjects: current.removedProjects.filter((entry) => pathKey(entry.path) !== pathKey(target)),
-      recentWorkspaces: withRecentEntry(current.recentWorkspaces, target, current.projectFolders, openedAt),
+      recentWorkspaces: withRecentEntry(current.recentWorkspaces, target, openedAt),
       ...(config && { projectFolders: { ...current.projectFolders, [pathKey(target)]: config } }),
     }),
   };
 }
 
 function prepareFolderEdit(state: WorkspaceSnapshot, path: string, folders: ProjectFolders) {
+  if (state.projectEditDisabled) throw new Error("当前接入方式不支持编辑项目目录");
+  assertPrimaryAvailable(state,path,path);
   const config = normalizeProjectFolders(path, folders);
   if (findProjectByFolders(state, path, config.relatedPaths, path, [
     ...knownWorkspacePaths(state), ...Object.keys(state.projectFolders ?? {}),
@@ -298,6 +315,7 @@ function prepareFolderEdit(state: WorkspaceSnapshot, path: string, folders: Proj
 export function workspaceCommands(source: ReadonlySnapshot<WorkspaceStoreState>) {
   const {
     selectWorkspace,
+    registerPrivateWorkspace,
     openWorkspace,
     closeWorkspace,
     togglePinned,
@@ -322,6 +340,7 @@ export function workspaceCommands(source: ReadonlySnapshot<WorkspaceStoreState>)
     restoreRemovedProject,
     forgetRemovedProjects,
     selectWorkspace,
+    registerPrivateWorkspace,
     openWorkspace,
     closeWorkspace,
     togglePinned,
@@ -525,16 +544,37 @@ export function createWorkspaceStore(
       if (trimmed === "") {
         return;
       }
-      set((state) => ({
-        selectedPath: trimmed,
-        recentWorkspaces: withRecentEntry(
-          state.recentWorkspaces,
-          trimmed,
-          state.projectFolders,
-        ),
-      }));
+      set((state) =>
+        isPrivateWorkspace(state, trimmed)
+          ? { selectedPath: trimmed }
+          : {
+              selectedPath: registeredPath(state.recentWorkspaces, trimmed),
+              recentWorkspaces: withRecentEntry(
+                state.recentWorkspaces,
+                trimmed,
+              ),
+            },
+      );
       persistWorkspace();
       logger.info("已选择项目", { path: trimmed });
+    },
+
+    registerPrivateWorkspace: (path) => {
+      const key = pathKey(path);
+      set((state) => ({
+        privatePaths: [
+          ...(state.privatePaths ?? []).filter((item) => pathKey(item) !== key),
+          path,
+        ],
+      }));
+      return () => {
+        if (signal.aborted) return;
+        set((state) => ({
+          privatePaths: (state.privatePaths ?? []).filter(
+            (item) => pathKey(item) !== key,
+          ),
+        }));
+      };
     },
 
     clearSelection: () => {
@@ -548,17 +588,19 @@ export function createWorkspaceStore(
       if (target === undefined || target === "") {
         return;
       }
-      set((state) => ({
-        activePath: target,
-        selectedPath: target,
-        recentWorkspaces: withRecentEntry(
-          state.recentWorkspaces,
-          target,
-          state.projectFolders,
-        ),
-      }));
+      // 调用方可能只拿得到比较用的小写写法；项目始终按登记的真实路径打开。
+      const opened = registeredPath(get().recentWorkspaces, target);
+      set((state) =>
+        isPrivateWorkspace(state, opened)
+          ? { activePath: opened }
+          : {
+              activePath: opened,
+              selectedPath: opened,
+              recentWorkspaces: withRecentEntry(state.recentWorkspaces, opened),
+            },
+      );
       persistWorkspace();
-      logger.info("已打开项目（绑定 ACP session cwd）", { path: target });
+      logger.info("已打开项目（绑定 ACP session cwd）", { path: opened });
     },
 
     closeWorkspace: () => {
@@ -632,9 +674,10 @@ export function createWorkspaceStore(
       return saveWorkspaceUpdate((state) => {
         if (!state.removedProjects.some((entry) => pathKey(entry.path) === key))
           throw new Error("该项目已不在恢复列表中");
+        assertPrimaryAvailable(state,path,path);
         return {
           removedProjects: state.removedProjects.filter((entry) => pathKey(entry.path) !== key),
-          recentWorkspaces: withRecentEntry(state.recentWorkspaces, path, state.projectFolders, openedAt),
+          recentWorkspaces: withRecentEntry(state.recentWorkspaces, path, openedAt),
         };
       }, binding);
     },
@@ -712,6 +755,7 @@ export function createWorkspaceStore(
     toolPaths: state.toolPaths,
     lastConnectError: state.lastConnectError,
     projectFolders: state.projectFolders,
+    privatePaths: state.privatePaths,
   }));
   return {
     store,
