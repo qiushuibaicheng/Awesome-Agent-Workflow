@@ -17,7 +17,6 @@ import { PageHeader } from "../../../shared/ui/PageHeader.tsx";
 import { settingsInputClass } from "../../../shared/ui/inputStyles.ts";
 import { formatLastOpened } from "../../../shared/workspaceText.ts";
 import {
-  githubPullUrl,
   listGithubPullFiles,
   listGithubReviewComments,
   readGithubPull,
@@ -25,11 +24,12 @@ import {
   type GithubRead,
   type GithubReviewComment,
   type GithubRepository,
-} from "../review/githubPullRequests.ts";
+} from "../review/codehubReview.ts";
 import {
   emptyDrafts,
   githubDraftKey,
   type GithubDraftScope,
+  type GithubDraft,
 } from "../review/githubReviewDrafts.ts";
 import type { GithubReviewWorkspace } from "../review/githubReviewWorkspace.ts";
 import type { GithubViewedFiles } from "../review/viewedFiles.ts";
@@ -67,7 +67,7 @@ export function GithubPullRequestReview(props: ReviewProps) {
     [repository, number, read],
   );
   return (
-    <GithubReviewResource load={load} loadingLabel="正在读取 PR…">
+    <GithubReviewResource load={load} loadingLabel="正在读取请求…">
       {(pr) => (
         <GithubPullReviewContent
           key={pr.head.sha + ":" + (viewer ?? "")}
@@ -115,7 +115,8 @@ function GithubPullReviewContent({
   const [justPublished, setJustPublished] = useState<
     readonly GithubReviewComment[]
   >([]);
-  const url = githubPullUrl(repository, number);
+  const url = pr.webUrl;
+  const [newDraft, setNewDraft] = useState<GithubDraft>();
   const loadFiles = useCallback(
     (signal: AbortSignal) =>
       listGithubPullFiles(repository, number, signal, read),
@@ -171,22 +172,13 @@ function GithubPullReviewContent({
 
   useEffect(() => {
     const controller = new AbortController();
-    async function loadComments() {
-      const all = new Map<number, GithubReviewComment>();
-      for (let page = 1; ; page++) {
-        const result = await listGithubReviewComments(
-          repository,
-          number,
-          controller.signal,
-          read,
-          page,
-        );
-        for (const comment of result.items) all.set(comment.id, comment);
-        if (!result.hasMore) return [...all.values()];
-      }
-    }
-    void loadComments().then(
-      (items) => {
+    void listGithubReviewComments(
+      repository,
+      number,
+      controller.signal,
+      read,
+    ).then(
+      ({ items }) => {
         if (!controller.signal.aborted)
           setPublished({ attempt, comments: items });
       },
@@ -229,9 +221,10 @@ function GithubPullReviewContent({
       await onReview(
         [
           input
-            ? "请根据这个 GitHub Pull Request 的实际差异回答问题。"
-            : "请审查这个 GitHub Pull Request，仅分析并输出审查意见。",
-          "PR 地址：" + url,
+            ? "请根据这个 CodeHub 请求的实际差异回答问题。"
+            : "请审查这个 CodeHub 请求，仅分析并输出审查意见。",
+          "请求地址：" +
+            (url ?? repository.owner + "/" + repository.name + " #" + number),
           "审查提交：" + pr.head.sha,
           input
             ? "问题：" + input
@@ -292,26 +285,30 @@ function GithubPullReviewContent({
                 在会话中审查
               </ActionButton>
             )}
-            <CopyButton
-              label="复制 PR 链接"
-              getText={() => url}
-              iconOnly
-              size="md"
-            />
-            <ActionButton
-              tone="secondary"
-              size="compact"
-              onClick={() => {
-                void workbench.openExternal(url).catch(() =>
-                  workbench.showToast({
-                    message: "无法打开 GitHub 页面",
-                    variant: "warn",
-                  }),
-                );
-              }}
-            >
-              在 GitHub 打开
-            </ActionButton>
+            {url && (
+              <>
+                <CopyButton
+                  label="复制请求链接"
+                  getText={() => url}
+                  iconOnly
+                  size="md"
+                />
+                <ActionButton
+                  tone="secondary"
+                  size="compact"
+                  onClick={() => {
+                    void workbench.openExternal(url).catch(() =>
+                      workbench.showToast({
+                        message: "无法打开 CodeHub 页面",
+                        variant: "warn",
+                      }),
+                    );
+                  }}
+                >
+                  在 CodeHub 打开
+                </ActionButton>
+              </>
+            )}
           </div>
         </div>
         <PageHeader
@@ -337,7 +334,7 @@ function GithubPullReviewContent({
         />
         <div className="flex flex-wrap items-center gap-3">
           <SegmentedControl
-            groupLabel="PR 内容"
+            groupLabel="请求内容"
             value={tab}
             options={detailTabs.map((item) => ({
               ...item,
@@ -367,7 +364,7 @@ function GithubPullReviewContent({
               <GithubPullSummary
                 repository={repository}
                 pr={pr}
-                read={read}
+                comments={comments}
                 openExternal={workbench.openExternal}
               />
             )}
@@ -395,6 +392,23 @@ function GithubPullReviewContent({
                   revealComment={reveal?.anchor}
                   notes={locations}
                   onFocusNote={focusNote}
+                  onAddComment={
+                    scope && review && !newDraft && pr.state === "open"
+                      ? (path, side, line) => {
+                          const id = crypto.randomUUID();
+                          setNewDraft({
+                            id,
+                            path,
+                            side: side === "old" ? "LEFT" : "RIGHT",
+                            line,
+                            body: "",
+                            title: "",
+                            state: "pending",
+                          });
+                          setSelected(id);
+                        }
+                      : undefined
+                  }
                 />
               )}
             </GithubReviewResource>
@@ -403,6 +417,8 @@ function GithubPullReviewContent({
         <GithubPullNotes
           key={scopeKey}
           drafts={drafts}
+          newDraft={newDraft}
+          closeDraft={() => setNewDraft(undefined)}
           scope={scope}
           review={review}
           publishing={publishing}
@@ -428,10 +444,10 @@ function GithubPullReviewContent({
         >
           <div className="mx-auto flex max-w-3xl items-center gap-2">
             <input
-              aria-label="就此 PR 提问"
+              aria-label="就此请求提问"
               className={settingsInputClass}
               value={question}
-              placeholder="就此 PR 提问"
+              placeholder="就此请求提问"
               onChange={(event) => setQuestion(event.target.value)}
             />
             <ActionButton

@@ -1,25 +1,18 @@
 import { createStore } from "zustand";
 import type { HostStorage } from "../../host/types.ts";
+import type { CodehubCli } from "../codehub/cli.ts";
 import {
-  githubPullUrl,
-  listGithubPullFiles,
-  listGithubReviewComments,
+  commentsOf,
+  projectOf,
   readGithubPull,
   type GithubRepository,
-} from "./githubPullRequests.ts";
+  type GithubRead,
+} from "./codehubReview.ts";
 import { createReviewGroupPreferences } from "./reviewGroups.ts";
-import type { GithubCli } from "./githubCli.ts";
-import type { GithubReviewAgent } from "./githubReviewAgent.ts";
 import {
   createGithubDraftStorage,
-  emptyDrafts,
   githubCommentBody,
   githubDraftKey,
-  githubRepoKey,
-  isPendingReview,
-  listGithubPendingPulls,
-  mergeGithubDrafts,
-  readAgentDrafts,
   reviewBodyLimit,
   reviewMarker,
   reviewTitleLimit,
@@ -40,10 +33,9 @@ interface ReviewSnapshot {
   readonly publishing: Readonly<Record<string, true | undefined>>;
 }
 
-export function createGithubReviewWorkspace(
+export function createCodehubReviewWorkspace(
   storage: HostStorage,
-  cli: GithubCli,
-  agent: GithubReviewAgent,
+  cli: CodehubCli,
 ) {
   const drafts = createGithubDraftStorage(storage);
   const state = createStore<ReviewSnapshot>(() => ({
@@ -75,38 +67,57 @@ export function createGithubReviewWorkspace(
     );
   let connection: Promise<void> | undefined;
 
-  async function verifyViewer(expected: string | null) {
-    const login = await cli.viewer();
+  async function verifyViewer(expected?: string) {
+    const user = await cli.user();
     assertOpen();
-    state.setState((current) => ({
-      viewer: login,
-      teams: current.viewer === login ? current.teams : null,
-    }));
-    if (!login || (expected && login.toLowerCase() !== expected.toLowerCase()))
-      throw new Error("GitHub CLI 登录已变更，请确认当前账号后重试。");
-    return login;
+    const viewer = user?.username ?? user?.name ?? user?.id?.toString() ?? null;
+    state.setState({ viewer });
+    if (!viewer)
+      throw new Error("无法读取 CodeHub 用户，请检查 CodeAgent 登录状态。");
+    if (expected && viewer !== expected)
+      throw new Error("CodeHub 账号已变更，请刷新待办。");
   }
-
+  const run: (
+    repository: GithubRepository,
+    cwd: string,
+    toolPaths: object,
+  ) => Promise<{
+    completed: number;
+    generated: number;
+    failures: string[];
+  }> = () =>
+    Promise.resolve({
+      completed: 0,
+      generated: 0,
+      failures: ["CodeHub 暂不支持批量一键审查"],
+    });
+  const read: GithubRead = Object.assign(
+    () => Promise.resolve(new Response(null, { status: 204 })),
+    { codehub: cli },
+  );
+  function validate(input: GithubReviewText) {
+    const title = input.title.trim(),
+      body = input.body.trim();
+    if (
+      !body ||
+      title.length > reviewTitleLimit ||
+      body.length > reviewBodyLimit
+    )
+      throw new Error("请输入有效的批注标题和正文。");
+    return { title, body };
+  }
   return {
     state,
     groupPreferences: createReviewGroupPreferences(storage),
-    read: cli.read,
+    read,
     readDrafts: get,
     connect() {
       if (connection) return connection;
       state.setState({ isConnecting: true });
-      connection = cli
-        .viewer()
-        .then(async (viewer) => {
-          const teams = viewer
-            ? await cli.reviewTeams(lifetime.signal).catch(() => null)
-            : null;
-          if (!lifetime.signal.aborted) state.setState({ viewer, teams });
-        })
-        .finally(() => {
-          connection = undefined;
-          state.setState({ isConnecting: false });
-        });
+      connection = verifyViewer().finally(() => {
+        connection = undefined;
+        state.setState({ isConnecting: false });
+      });
       return connection;
     },
     load(scope: GithubDraftScope) {
@@ -116,19 +127,20 @@ export function createGithubReviewWorkspace(
           scopes: { ...current.scopes, [key]: drafts.read(scope) },
         }));
     },
+
+    add(scope: GithubDraftScope, draft: GithubDraft, input: GithubReviewText) {
+      assertOpen();
+      save(scope, [
+        ...get(scope),
+        { ...draft, ...validate(input), state: "pending" },
+      ]);
+    },
     edit(scope: GithubDraftScope, id: string, input: GithubReviewText) {
       assertOpen();
       if (state.getState().publishing[id]) return;
-      const title = input.title.trim();
-      const body = input.body.trim();
-      if (
-        !body ||
-        title.length > reviewTitleLimit ||
-        body.length > reviewBodyLimit
-      )
-        throw new Error("请输入有效的批注标题和正文。");
+      const text = validate(input);
       update(scope, id, (draft) =>
-        draft.state === "pending" ? { ...draft, title, body } : draft,
+        draft.state === "pending" ? { ...draft, ...text } : draft,
       );
     },
     skip(scope: GithubDraftScope, id: string, isSkipped: boolean) {
@@ -155,40 +167,44 @@ export function createGithubReviewWorkspace(
       try {
         await verifyViewer(scope.viewer);
         const { repository, number, revision } = scope;
-        const signal = lifetime.signal;
-        // 先核对远端是否已经收到过该草稿，避免超时后重试时重复发布。
-        for (let page = 1; ; page++) {
-          const comments = await listGithubReviewComments(
+
+        const project = projectOf(repository);
+        const find = async () => {
+          const threads = await cli.threads(project, number, repository.host);
+          assertOpen();
+          return commentsOf(threads).find(
+            (comment) =>
+              comment.body.trimEnd().endsWith(reviewMarker(id)) &&
+              (!comment.user || comment.user.login === scope.viewer),
+          );
+        };
+        // 超时后可能已经写入。重试先按草稿标记回查，避免重复发布。
+        let result = await find();
+        if (!result) {
+          const pr = await readGithubPull(
             repository,
             number,
-            signal,
-            cli.read,
-            page,
+            lifetime.signal,
+            read,
           );
-          const existing = comments.items.find(
-            (comment) =>
-              comment.user?.login.toLowerCase() ===
-                scope.viewer.toLowerCase() &&
-              comment.body.endsWith(reviewMarker(id)) &&
-              comment.path === draft.path,
+          if (pr.head.sha !== revision || pr.state !== "open")
+            throw new Error("请求已更新或关闭，请打开最新版本后再审查。");
+          assertOpen();
+          await cli.createReview(
+            project,
+            number,
+            {
+              body: githubCommentBody(draft),
+              path: draft.path,
+              line: String(draft.line),
+              side: draft.side === "LEFT" ? "old" : "new",
+            },
+            repository.host,
           );
-          if (existing) {
-            update(scope, id, (note) => ({ ...note, state: "published" }));
-            return existing;
-          }
-          if (!comments.hasMore) break;
+          result = await find();
+          if (!result)
+            throw new Error("提交后暂未读到批注，请刷新确认。草稿已保留。");
         }
-        const pr = await readGithubPull(repository, number, signal, cli.read);
-        if (pr.head.sha !== revision || pr.state !== "open")
-          throw new Error("PR 已更新或关闭。请打开最新版本后再审查。");
-        await verifyViewer(scope.viewer);
-        const result = await cli.publish(
-          repository,
-          number,
-          revision,
-          draft,
-          githubCommentBody(draft),
-        );
         update(scope, id, (note) => ({ ...note, state: "published" }));
         return result;
       } finally {
@@ -199,124 +215,37 @@ export function createGithubReviewWorkspace(
         });
       }
     },
-    async run(repository: GithubRepository, cwd: string, toolPaths: object) {
-      assertOpen();
-      if (state.getState().batch) throw new Error("已有一批 PR 正在审查。");
-      const repo = githubRepoKey(repository);
-      state.setState({
-        batch: { repository: repo, label: "正在读取待审查 PR…" },
-      });
-      const signal = lifetime.signal;
-      let completed = 0;
-      let generated = 0;
-      const failures: string[] = [];
-      try {
-        const viewer = await verifyViewer(state.getState().viewer);
-        const teams = await cli.reviewTeams(signal).catch(() => null);
-        assertOpen();
-        state.setState({ teams });
-        const pending = await listGithubPendingPulls(
-          repository,
-          viewer,
-          signal,
-          cli.read,
-          teams,
-        );
-        for (const [index, { number }] of pending.entries()) {
-          state.setState({
-            batch: {
-              repository: repo,
-              label:
-                "正在审查 " +
-                (index + 1) +
-                "/" +
-                pending.length +
-                " · #" +
-                number,
-            },
-          });
-          try {
-            const pr = await readGithubPull(
-              repository,
-              number,
-              signal,
-              cli.read,
-            );
-            if (!isPendingReview(pr, viewer, teams)) continue;
-            const files = await listGithubPullFiles(
-              repository,
-              number,
-              signal,
-              cli.read,
-            );
-            const after = await readGithubPull(
-              repository,
-              number,
-              signal,
-              cli.read,
-            );
-            if (after.head.sha !== pr.head.sha)
-              throw new Error("PR 在读取差异时更新，请重试。");
-            if (!isPendingReview(after, viewer, teams)) continue;
-            const patches = files.items.filter((file) => file.patch);
-            if (!patches.length)
-              throw new Error("GitHub 未提供可审查的文本差异。");
-            if (
-              files.hasMore ||
-              patches.reduce(
-                (total, file) => total + (file.patch?.length ?? 0),
-                0,
-              ) > 90_000
-            )
-              throw new Error("差异过大，超出一键审查范围。");
-            const output = await agent(
-              cwd,
-              toolPaths,
-              githubPullUrl(repository, number),
-              pr,
-              patches,
-              signal,
-            );
-            const latest = await readGithubPull(
-              repository,
-              number,
-              signal,
-              cli.read,
-            );
-            if (latest.head.sha !== pr.head.sha)
-              throw new Error("PR 在审查期间更新，请重试。");
-            if (!isPendingReview(latest, viewer, teams)) continue;
-            const scope = { repository, number, viewer, revision: pr.head.sha };
-            const existing = get(scope);
-            const next = mergeGithubDrafts(
-              existing,
-              readAgentDrafts(output, patches),
-            );
-            assertOpen();
-            save(scope, next.length ? next : emptyDrafts);
-            generated += next.length - existing.length;
-            completed++;
-          } catch (error) {
-            signal.throwIfAborted();
-            failures.push(
-              "#" +
-                number +
-                " " +
-                (error instanceof Error ? error.message : "审查失败"),
-            );
-          }
-        }
-        return { completed, generated, failures };
-      } finally {
-        state.setState({ batch: null });
-      }
+
+    async reply(scope: GithubDraftScope, discussion: string, body: string) {
+      await verifyViewer(scope.viewer);
+      await cli.reply(
+        projectOf(scope.repository),
+        scope.number,
+        discussion,
+        body,
+        scope.repository.host,
+      );
     },
+    async resolve(
+      scope: GithubDraftScope,
+      discussion: string,
+      resolved: boolean,
+    ) {
+      await verifyViewer(scope.viewer);
+      await cli.resolve(
+        projectOf(scope.repository),
+        scope.number,
+        discussion,
+        resolved,
+        scope.repository.host,
+      );
+    },
+    run,
     dispose() {
       lifetime.abort();
     },
   };
 }
-
 export type GithubReviewWorkspace = ReturnType<
-  typeof createGithubReviewWorkspace
+  typeof createCodehubReviewWorkspace
 >;

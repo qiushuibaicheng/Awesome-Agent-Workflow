@@ -10,7 +10,7 @@ import {
   settingsTextareaClass,
 } from "../../../shared/ui/inputStyles.ts";
 import { pathName } from "../../../shared/panelPaths.ts";
-import type { GithubReviewComment } from "../review/githubPullRequests.ts";
+import type { GithubReviewComment } from "../review/codehubReview.ts";
 import {
   displayReviewBody,
   reviewBodyLimit,
@@ -27,6 +27,8 @@ export interface GithubNoteLocation extends GithubReviewAnchor {
 
 export function GithubPullNotes({
   drafts,
+  newDraft,
+  closeDraft,
   scope,
   review,
   publishing,
@@ -40,6 +42,8 @@ export function GithubPullNotes({
   onPublished,
   openExternal,
 }: {
+  newDraft?: GithubDraft;
+  closeDraft: () => void;
   drafts: readonly GithubDraft[];
   scope?: GithubDraftScope;
   review?: GithubReviewWorkspace;
@@ -84,11 +88,27 @@ export function GithubPullNotes({
           <header>
             <h3 className="text-ui-sm font-semibold">本地建议</h3>
             <p className="text-ui-caption text-ink-mute">
-              仅你可见，采纳后发布到 PR
+              仅你可见，采纳后发布到 CodeHub
             </p>
           </header>
-          {local.length === 0 && (
-            <p className="text-ui-sm text-ink-mute">暂无待处理建议。</p>
+          {newDraft && scope && review && (
+            <GithubDraftCard
+              key={newDraft.id}
+              draft={newDraft}
+              scope={scope}
+              review={review}
+              isPublishing={false}
+              canPublish={isOpen}
+              isSelected
+              onReveal={onReveal}
+              onPublished={onPublished}
+              closeDraft={closeDraft}
+            />
+          )}
+          {!newDraft && local.length === 0 && (
+            <p className="text-ui-sm text-ink-mute">
+              悬停在差异行号上，点加号添加批注。
+            </p>
           )}
           {scope &&
             review &&
@@ -131,7 +151,7 @@ export function GithubPullNotes({
           <header>
             <h3 className="text-ui-sm font-semibold">已发布</h3>
             <p className="text-ui-caption text-ink-mute">
-              PR 上的批注 · 对有访问权限的成员可见
+              CodeHub 上的批注 · 项目成员可见
             </p>
           </header>
           {isLoading && (
@@ -153,7 +173,7 @@ export function GithubPullNotes({
           )}
           {!isLoading && !error && !comments.length && (
             <p className="text-ui-sm text-ink-mute">
-              当前 PR 还没有已发布批注。
+              当前请求还没有已发布批注。
             </p>
           )}
           {comments.map((comment) => {
@@ -198,8 +218,17 @@ export function GithubPullNotes({
                   onOpenExternal={openExternal}
                 />
                 <p className="text-ui-caption text-ink-mute">
-                  {comment.user?.login ?? "GitHub 用户"}
+                  {comment.user?.login ?? "CodeHub 用户"}
+                  {comment.resolved ? " · 已解决" : ""}
                 </p>
+                {comment.isLast && scope && review && isOpen && (
+                  <ThreadActions
+                    comment={comment}
+                    scope={scope}
+                    review={review}
+                    refresh={retry}
+                  />
+                )}
               </article>
             );
           })}
@@ -210,6 +239,7 @@ export function GithubPullNotes({
 }
 
 function GithubDraftCard({
+  closeDraft,
   draft,
   scope,
   review,
@@ -219,6 +249,7 @@ function GithubDraftCard({
   onReveal,
   onPublished,
 }: {
+  closeDraft?: () => void;
   draft: GithubDraft;
   scope: GithubDraftScope;
   review: GithubReviewWorkspace;
@@ -228,7 +259,9 @@ function GithubDraftCard({
   onReveal: (anchor: GithubNoteLocation) => void;
   onPublished: (comment: GithubReviewComment) => void;
 }) {
-  const [input, setInput] = useState<{ title: string; body: string }>();
+  const [input, setInput] = useState<
+    { title: string; body: string } | undefined
+  >(closeDraft ? { title: "", body: "" } : undefined);
   const [error, setError] = useState("");
   const titleId = useId();
   const bodyId = useId();
@@ -243,6 +276,11 @@ function GithubDraftCard({
     event.preventDefault();
     if (!input) return;
     try {
+      if (closeDraft) {
+        review.add(scope, draft, input);
+        closeDraft();
+        return;
+      }
       review.edit(scope, key, input);
       setInput(undefined);
       setError("");
@@ -332,6 +370,7 @@ function GithubDraftCard({
               size="compact"
               tone="ghost"
               onClick={() => {
+                closeDraft?.();
                 setInput(undefined);
                 setError("");
               }}
@@ -407,5 +446,84 @@ function GithubDraftCard({
         </p>
       )}
     </article>
+  );
+}
+
+function ThreadActions({
+  comment,
+  scope,
+  review,
+  refresh,
+}: {
+  comment: GithubReviewComment;
+  scope: GithubDraftScope;
+  review: GithubReviewWorkspace;
+  refresh: () => void;
+}) {
+  const [body, setBody] = useState<string>();
+  const [isSaving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  async function send() {
+    if (isSaving) return;
+    setSaving(true);
+    setError("");
+    try {
+      if (body !== undefined)
+        await review.reply(scope, comment.discussion, body.trim());
+      else await review.resolve(scope, comment.discussion, !comment.resolved);
+      setBody(undefined);
+      refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "无法更新讨论。");
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="space-y-1">
+      {body !== undefined && (
+        <textarea
+          aria-label="回复内容"
+          className={settingsTextareaClass}
+          rows={3}
+          value={body}
+          maxLength={reviewBodyLimit}
+          disabled={isSaving}
+          onChange={(e) => setBody(e.target.value)}
+        />
+      )}
+      <div className="flex flex-wrap justify-end gap-1">
+        <ActionButton
+          size="compact"
+          tone="ghost"
+          disabled={isSaving}
+          onClick={() => {
+            setBody(body === undefined ? "" : undefined);
+            setError("");
+          }}
+        >
+          {body === undefined ? "回复" : "取消"}
+        </ActionButton>
+        {(body !== undefined || comment.resolvable) && (
+          <ActionButton
+            size="compact"
+            tone="secondary"
+            disabled={isSaving || (body !== undefined && !body.trim())}
+            onClick={() => void send()}
+          >
+            {body !== undefined
+              ? "发布回复"
+              : comment.resolved
+                ? "重新打开"
+                : "解决讨论"}
+          </ActionButton>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="text-ui-sm text-danger-ink">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

@@ -1,50 +1,30 @@
 import type { Context } from "cordis";
 import type { GitService } from "./service.ts";
 import { createGitService } from "./repository/git.ts";
-import { createGithubCli } from "./review/githubCli.ts";
-import { createGithubReviewAgent } from "./review/githubReviewAgent.ts";
-import { createGithubReviewWorkspace } from "./review/githubReviewWorkspace.ts";
-import { parseGithubReviewTarget } from "./review/githubPullRequests.ts";
+import { createCodehubCli } from "./codehub/cli.ts";
+import { createCodehubReviewService } from "./codehub/service.ts";
+import { configureCodehubReview } from "./review/codehubReview.ts";
 
 export const name = "git";
-export const inject = [
-  "host",
-  "configuration",
-  "diagnostics",
-  "agents",
-  "acpRuntime",
-];
+export const inject = ["host", "configuration", "diagnostics"];
 
 export async function installWorkbench(ctx: Context): Promise<void> {
   await ctx.plugin(await import("./ui/workbench.tsx"));
 }
 export function apply(ctx: Context): void {
   const git = createGitService(ctx.host.git, ctx.host.storage);
-  const run = ctx.host.commands.runCommand;
-  const githubReview = createGithubReviewWorkspace(
-    ctx.host.storage,
-    createGithubCli(run),
-    createGithubReviewAgent(ctx.agents, ctx.acpRuntime),
-  );
+  const codehub = ctx.host.codehub
+    ? createCodehubReviewService(
+        ctx.host.storage,
+        ctx.host.commands.runCommand,
+        createCodehubCli(ctx.host.codehub),
+      )
+    : undefined;
+  const release = codehub && configureCodehubReview(codehub.cli);
   ctx.provide(name, {
-    githubReview,
-    githubOrigin: async (path) => {
-      const remote = await run("git", [
-        "-C",
-        path,
-        "remote",
-        "get-url",
-        "origin",
-      ]);
-      if (remote.code !== 0) return undefined;
-      const url = remote.stdout
-        .trim()
-        .replace(/^git@github\.com:/i, "https://github.com/")
-        .replace(/^ssh:\/\/git@github\.com\//i, "https://github.com/");
-      return /^https:\/\/github\.com\//i.test(url)
-        ? parseGithubReviewTarget(url)?.repository
-        : undefined;
-    },
+    codehub,
+    githubReview: codehub?.workspace,
+    githubOrigin: codehub?.origin,
     get reviewRailWidth() {
       return git.reviewRailWidth;
     },
@@ -102,7 +82,8 @@ export function apply(ctx: Context): void {
   } satisfies GitService);
   ctx.effect(
     () => () => {
-      githubReview.dispose();
+      release?.();
+      codehub?.workspace.dispose();
       git.dispose();
     },
     "git:resources",

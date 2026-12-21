@@ -14,7 +14,7 @@ import type {
   GithubPage,
   GithubPullFile,
   GithubRepository,
-} from "../review/githubPullRequests.ts";
+} from "../review/codehubReview.ts";
 import type { GithubViewedFiles } from "../review/viewedFiles.ts";
 import { reviewModel } from "../review/review.ts";
 import { GitReviewDiff } from "./GitReviewDiff.tsx";
@@ -31,6 +31,7 @@ export function GithubPullFiles({
   revealComment,
   notes,
   onFocusNote,
+  onAddComment,
 }: {
   page: GithubPage<GithubPullFile>;
   repository: GithubRepository;
@@ -40,6 +41,7 @@ export function GithubPullFiles({
   viewedFiles: GithubViewedFiles;
   revealComment?: GithubNoteLocation;
   notes: readonly GithubNoteLocation[];
+  onAddComment?: (path: string, side: "old" | "new", line: number) => void;
   onFocusNote: (key: string) => void;
 }) {
   const [selectedPath, select] = useState(revealComment?.path);
@@ -160,7 +162,7 @@ export function GithubPullFiles({
       </div>
       {page.hasMore && (
         <p className="px-3 py-1 text-ui-caption text-ink-mute">
-          当前加载前 100 个文件，可在 GitHub 查看全部。
+          当前加载前 100 个文件，可在 CodeHub 查看全部。
         </p>
       )}
       {file ? (
@@ -222,6 +224,11 @@ export function GithubPullFiles({
                   key={file.filename}
                   model={model}
                   location={location}
+                  onAddComment={
+                    onAddComment
+                      ? (side, line) => onAddComment(file.filename, side, line)
+                      : undefined
+                  }
                   lineAction={
                     locations.size
                       ? (side, number) => {
@@ -248,7 +255,7 @@ export function GithubPullFiles({
             ) : (
               <EmptyState
                 title="没有可显示的文本差异"
-                description="GitHub 未返回该文件的文本补丁，可打开原 PR 查看。"
+                description={file.notice ?? "CodeHub 未返回该文件的文本补丁。"}
               />
             )}
           </div>

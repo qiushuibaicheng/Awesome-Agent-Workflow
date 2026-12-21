@@ -1,12 +1,8 @@
-import { useEffect, useState } from "react";
 import { useStore, type StoreApi } from "zustand";
 import type { WorkbenchService } from "../../workbench/service.ts";
 import { useRegisteredSnapshot } from "../../../shared/state/useRegisteredSnapshot.ts";
 import type { ReadonlySnapshot } from "../../../shared/state/readonlySnapshot.ts";
-import {
-  useToolProject,
-  type ToolProjectSource,
-} from "../../../shared/ui/ToolProjectSelector.tsx";
+import type { ToolProjectSource } from "../../../shared/ui/ToolProjectSelector.tsx";
 import { EmptyState } from "../../../shared/ui/EmptyState.tsx";
 import { GitBranchIcon } from "../../../shared/ui/icons.tsx";
 import type {
@@ -14,7 +10,10 @@ import type {
   ProjectWorkspace,
 } from "../../project/service.ts";
 import type { GitService } from "../service.ts";
-import type { GithubRepository } from "../review/githubPullRequests.ts";
+import {
+  githubRepoKey,
+  type GithubRepository,
+} from "../review/codehubReview.ts";
 import { GithubPullRequestList } from "./GithubPullRequestList.tsx";
 import { GithubPullRequestReview } from "./GithubPullRequestReview.tsx";
 
@@ -51,44 +50,15 @@ export function CodeReviewSidebar({
 }: ReviewViewProps) {
   const target = useStore(selection, (value) => value);
   const activity = useRegisteredSnapshot(binding, (value) => value);
-  const accountId = activity?.accountId;
-  const cwd = useToolProject(project, activity?.scope).project;
-  const review = git.githubReview;
-  const [origin, setOrigin] = useState<{
-    cwd: string;
-    repository?: GithubRepository;
-  }>();
-
-  useEffect(() => {
-    if (!git.reviewInbox && accountId) void review?.connect().catch(() => {});
-  }, [accountId, git, review]);
-
-  useEffect(() => {
-    if (git.reviewInbox || !cwd || !git.githubOrigin) return;
-    let isCurrent = true;
-    void git
-      .githubOrigin(cwd)
-      .then((repository) => {
-        if (isCurrent) setOrigin({ cwd, repository });
-      })
-      .catch(() => {
-        if (isCurrent) setOrigin({ cwd });
-      });
-    return () => {
-      isCurrent = false;
-    };
-  }, [cwd, git]);
-
+  const accountId =
+    activity?.accountId ?? (git.codehub ? "codehub" : undefined);
   return (
     <div className="flex h-full min-h-0 flex-col px-2 py-2 text-ink">
       <GithubPullRequestList
         key={accountId}
         accountId={accountId}
         inbox={git.reviewInbox}
-        repository={origin?.cwd === cwd ? origin?.repository : undefined}
-        review={review}
-        cwd={cwd}
-        toolPaths={activity?.toolPaths}
+        review={git.githubReview}
         selected={
           target.kind === "github" && project === target.project
             ? target
@@ -111,7 +81,9 @@ export function CodeReviewWorkArea({
   workbench,
   selection,
   binding,
-}: ReviewViewProps & { workbench: WorkbenchService }) {
+}: ReviewViewProps & {
+  workbench: Pick<WorkbenchService, "openExternal" | "showToast">;
+}) {
   const target = useStore(selection, (value) => value);
   const startReview = useRegisteredSnapshot(
     binding,
@@ -120,11 +92,7 @@ export function CodeReviewWorkArea({
   if (target.kind === "github" && target.project === project) {
     return (
       <GithubPullRequestReview
-        key={[
-          target.repository.owner,
-          target.repository.name,
-          target.number,
-        ].join("/")}
+        key={[githubRepoKey(target.repository), target.number].join("/")}
         repository={target.repository}
         number={target.number}
         workbench={workbench}
@@ -142,7 +110,7 @@ export function CodeReviewWorkArea({
     <div className="grid h-full min-h-0 place-items-center">
       <EmptyState
         icon={<GitBranchIcon />}
-        title="选择一个 PR"
+        title="选择一个审查请求"
         description="从左侧选择，查看更改和批注。"
       />
     </div>

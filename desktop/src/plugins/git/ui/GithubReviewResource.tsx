@@ -39,7 +39,7 @@ export function GithubReviewResource<T>({
               message:
                 error instanceof Error
                   ? error.message
-                  : "读取 GitHub 数据失败。",
+                  : "读取 CodeHub 数据失败。",
             },
           });
       },

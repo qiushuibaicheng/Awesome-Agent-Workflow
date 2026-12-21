@@ -1,5 +1,5 @@
 import type { HostStorage } from "../../host/types.ts";
-import type { GithubRepository } from "./githubPullRequests.ts";
+import { githubRepoKey, type GithubRepository } from "./codehubReview.ts";
 
 export interface GithubViewedFiles {
   read(
@@ -15,11 +15,10 @@ export interface GithubViewedFiles {
   ): void;
 }
 
-function storageKey({ owner, name }: GithubRepository, number: number) {
+function storageKey(repository: GithubRepository, number: number) {
   return [
     "aaw-desktop/github-reviewed/v1",
-    owner.toLowerCase(),
-    name.toLowerCase(),
+    githubRepoKey(repository),
     number,
   ].join("/");
 }

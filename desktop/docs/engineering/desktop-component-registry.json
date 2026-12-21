@@ -396,12 +396,6 @@
     },
     "targets": []
   },
-  "plugins/git/ui/GithubPullChecks.tsx": {
-    "definitions": {
-      "状态与统计": ["GithubPullChecks"]
-    },
-    "targets": []
-  },
   "plugins/git/ui/GithubPullFiles.tsx": {
     "definitions": {
       "内容与专用绘制": ["GithubPullFiles"]
@@ -416,7 +410,7 @@
   },
   "plugins/git/ui/GithubPullNotes.tsx": {
     "definitions": {
-      "内容与专用绘制": ["GithubDraftCard", "GithubPullNotes"]
+      "内容与专用绘制": ["GithubDraftCard", "GithubPullNotes", "ThreadActions"]
     },
     "targets": []
   },
@@ -428,7 +422,7 @@
   },
   "plugins/git/ui/GithubPullSummary.tsx": {
     "definitions": {
-      "内容与专用绘制": ["GithubPullActivity", "GithubPullSummary"]
+      "内容与专用绘制": ["GithubPullSummary"]
     },
     "targets": []
   },

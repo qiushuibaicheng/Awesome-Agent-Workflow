@@ -1,7 +1,9 @@
 import type { HostStorage } from "../../host/types.ts";
-import { isPendingReview, listOpenGithubPulls } from "./githubReviewDrafts.ts";
-import type { GithubRepository, GithubRead } from "./githubPullRequests.ts";
-
+import {
+  loadCodehubPersonalInbox,
+  type GithubRepository,
+  type GithubRead,
+} from "./codehubReview.ts";
 export const reviewGroupOrder = ["merge", "inspection", "created"] as const;
 export type ReviewGroup = (typeof reviewGroupOrder)[number];
 
@@ -33,12 +35,7 @@ export function createReviewGroupPreferences(storage: HostStorage) {
         const saved: unknown = JSON.parse(
           storage.getItem(key(accountId)) ?? "null",
         );
-        if (
-          Array.isArray(saved) &&
-          saved.length === reviewGroupOrder.length &&
-          reviewGroupOrder.every((group) => saved.includes(group))
-        )
-          return saved as ReviewGroup[];
+        if (Array.isArray(saved)) return normalizeGroupOrder(saved);
       } catch {
         // 本地偏好损坏或不可用时，仍可查看所有分组。
       }
@@ -57,9 +54,21 @@ export interface ReviewItem {
   readonly author?: string;
   readonly revision?: string;
   readonly draft?: boolean;
+  readonly state?: string;
+  readonly targetBranch?: string;
+  readonly sourceBranch?: string;
+  readonly pipelineStatus?: string;
+  readonly createdAt?: string;
+  readonly updatedAt?: string;
+  readonly notesCount?: number;
+  readonly approvedCount?: number;
+  readonly addedLines?: number;
+  readonly removedLines?: number;
 }
 
-export type ReviewInbox = Record<ReviewGroup, readonly ReviewItem[]>;
+export type ReviewInbox = Record<ReviewGroup, readonly ReviewItem[]> & {
+  warning?: string;
+};
 
 export type LoadReviewInbox = (
   accountId: string,
@@ -72,28 +81,21 @@ export const emptyInbox: ReviewInbox = {
   created: [],
 };
 
-// GitHub 的个人和团队请求都属于检视。待合并需要明确的合并人任务。
+export function normalizeGroupOrder(
+  saved: readonly unknown[],
+): readonly ReviewGroup[] {
+  const valid = saved.filter((group): group is ReviewGroup =>
+    reviewGroupOrder.some((key) => key === group),
+  );
+  return [...new Set([...valid, ...reviewGroupOrder])];
+}
+
 export async function loadGithubInbox(
-  repository: GithubRepository,
-  viewer: string,
-  teams: ReadonlySet<number> | null,
-  read: GithubRead,
+  _repository: GithubRepository | undefined,
+  _viewer: string,
+  _teams: ReadonlySet<number> | null,
+  _read: GithubRead,
   signal: AbortSignal,
 ): Promise<ReviewInbox> {
-  const created: ReviewItem[] = [];
-  const inspection: ReviewItem[] = [];
-  const pulls = await listOpenGithubPulls(repository, signal, read);
-  for (const pr of pulls) {
-    const item: ReviewItem = {
-      repository,
-      number: pr.number,
-      title: pr.title,
-      author: pr.user?.login,
-      revision: pr.head?.sha,
-      draft: pr.draft,
-    };
-    if (item.author?.toLowerCase() === viewer.toLowerCase()) created.push(item);
-    else if (isPendingReview(pr, viewer, teams)) inspection.push(item);
-  }
-  return { merge: [], inspection, created };
+  return loadCodehubPersonalInbox(signal);
 }

@@ -1,6 +1,7 @@
 import { useRef, useState, type PointerEvent, type KeyboardEvent } from "react";
 import {
   moveReviewGroup,
+  normalizeGroupOrder,
   reviewGroupNames,
   reviewGroupOrder,
   type ReviewGroup,
@@ -12,7 +13,9 @@ export function useReviewGroupOrder(
   preferences?: GithubReviewWorkspace["groupPreferences"],
 ) {
   const [order, setOrder] = useState<readonly ReviewGroup[]>(() =>
-    accountId && preferences ? preferences.read(accountId) : reviewGroupOrder,
+    accountId && preferences
+      ? normalizeGroupOrder(preferences.read(accountId))
+      : reviewGroupOrder,
   );
   const [notice, setNotice] = useState("");
   const [hasSaveError, setSaveError] = useState(false);

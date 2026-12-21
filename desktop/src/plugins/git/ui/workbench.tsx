@@ -345,7 +345,7 @@ export function apply(ctx: Context): void {
             }
             if (!scoped.project.drafts.composer.prefill(prompt))
               workbench.showToast({
-                message: "审查草稿未能填入，请重新打开 PR 再试",
+                message: "审查草稿未能填入，请重新打开请求再试",
                 variant: "warn",
               });
           } catch (error) {

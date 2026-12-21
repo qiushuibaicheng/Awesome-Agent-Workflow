@@ -1,0 +1,110 @@
+import { test, expect } from "@playwright/test";
+import { execFile } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+test("CodeHub 跨站待办、分组排序、文件差异和批注往返", async ({ page }) => {
+  test.setTimeout(60000);
+  const dir = await mkdtemp(join(tmpdir(), "aaw-codehub-pw-"));
+  try {
+    await page.exposeFunction(
+      "runMockCodehub",
+      (args: string[]) =>
+        new Promise((resolve) => {
+          execFile(
+            process.execPath,
+            ["scripts/codehub-mock/cli.mjs", ...args, "--format", "json"],
+            {
+              env: {
+                AAW_CODEHUB_MOCK_DIR: dir,
+                SystemRoot: process.env.SystemRoot,
+              },
+              windowsHide: true,
+            },
+            (error, stdout, stderr) =>
+              resolve({
+                ok: !error,
+                code: error ? 1 : 0,
+                stdout,
+                stderr,
+                durationMs: 0,
+              }),
+          );
+        }),
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/tests/visual/codehubReviewFixture.html");
+    const sidebar = page.getByRole("navigation", { name: "审查分组" });
+    const group = sidebar.getByRole("region", { name: "待检视" });
+    const toggle = group.getByRole("button", { name: "待检视" });
+    await expect(group.getByRole("button")).toHaveCount(5, { timeout: 15000 });
+    for (const id of [7400, 1832, 723, 1663])
+      await expect(group.getByText("#" + id, { exact: false })).toHaveCount(1);
+    await expect(
+      sidebar.getByText(/已关闭样本|已合并样本|仅待审核样本/),
+    ).toHaveCount(0);
+    await expect(sidebar.getByRole("combobox")).toHaveCount(0);
+    await toggle.click();
+    await expect(group.getByRole("button")).toHaveCount(1);
+    await toggle.click();
+    await toggle.dragTo(sidebar.getByRole("button", { name: "待合并" }));
+    await expect(sidebar.getByRole("region").first()).toHaveAccessibleName(
+      "待检视",
+    );
+    await page.reload();
+    await expect(sidebar.getByRole("region").first()).toHaveAccessibleName(
+      "待检视",
+    );
+    await group.getByRole("button", { name: /#1832/ }).click();
+    await expect(
+      page.getByText("loadLatest();", { exact: false }),
+    ).toBeVisible();
+    await page.getByRole("tab", { name: "摘要" }).click();
+    await expect(page.getByText("open CR", { exact: true })).toBeVisible();
+    await page.getByRole("tab", { name: "更改" }).click();
+    await page.getByRole("button", { name: "下一文件" }).click();
+    await expect(
+      page.getByText(/docs\/guide.md → docs\/review.md/),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "下一文件" }).click();
+    await expect(page.getByText("二进制文件不提供文本差异。")).toBeVisible();
+    await page.getByRole("button", { name: "上一文件" }).click();
+    await page.getByRole("button", { name: "上一文件" }).click();
+    await page.getByRole("button", { name: /批注修改后.*第 42 行/ }).click();
+    const local = page.getByRole("region", { name: "本地建议" });
+    const remote = page.getByRole("region", { name: "已发布" });
+    await local.getByLabel("批注内容").fill("建议在加载前检查当前项目。");
+    await local.getByRole("button", { name: "保存草稿" }).click();
+    await expect(remote.getByText("建议在加载前检查当前项目。")).toHaveCount(0);
+    await local.getByRole("button", { name: "跳过" }).click();
+    await local.getByText("已跳过 1 条").click();
+    await local.getByRole("button", { name: "恢复建议" }).click();
+    await local.getByRole("button", { name: "采纳并发布" }).click();
+    const card = remote
+      .locator("article")
+      .filter({ hasText: "建议在加载前检查当前项目。" });
+    await expect(card).toHaveCount(1);
+    await card.getByRole("button", { name: "review.ts:42" }).click();
+    await expect(
+      page.locator("[data-diff-annotation-location=true]"),
+    ).toHaveCount(1);
+    await card.getByRole("button", { name: "回复" }).click();
+    await card.getByLabel("回复内容").fill("已核对，保留原逻辑。");
+    await card.getByRole("button", { name: "发布回复" }).click();
+    const reply = remote
+      .locator("article")
+      .filter({ hasText: "已核对，保留原逻辑。" });
+    await reply.getByRole("button", { name: "解决讨论" }).click();
+    await reply.getByRole("button", { name: "重新打开" }).click();
+    await expect(reply.getByRole("button", { name: "解决讨论" })).toBeVisible();
+    await group.getByRole("button", { name: /#7400/ }).click();
+    await expect(remote.getByText("需要，已补充重置逻辑。")).toBeVisible();
+    await expect(card).toHaveCount(0);
+    await group.getByRole("button", { name: /#1832/ }).click();
+    await expect(card).toHaveCount(1);
+    await expect(reply).toHaveCount(1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

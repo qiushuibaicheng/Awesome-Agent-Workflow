@@ -72,7 +72,8 @@
   ],
   "plugins/git/ui/GithubPullNotes.tsx": [
     "GithubDraftCard · <input>",
-    "GithubDraftCard · <textarea>"
+    "GithubDraftCard · <textarea>",
+    "ThreadActions · <textarea>"
   ],
   "plugins/git/ui/GithubPullRequestReview.tsx": [
     "GithubPullReviewContent · <input>"
