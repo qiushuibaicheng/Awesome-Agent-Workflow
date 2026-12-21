@@ -38,7 +38,21 @@ const props = {
   selection: createStore<CodeReviewSelection>(() => ({ kind: "idle" })),
   binding: createStore<CodeReviewProjectBinding>(() => ({
     // 仅供独立联调页使用。完整客户端通过工作台调用当前 Agent。
-    assist: (prompt, signal) => {
+    assist: async (prompt, signal, options) => {
+      options?.onProgress("thinking");
+      if (sessionStorage.getItem("review-pause")) {
+        await new Promise<void>((resolve) => {
+          signal.addEventListener("abort", () => resolve(), { once: true });
+          window.addEventListener("review-continue", () => resolve(), {
+            once: true,
+          });
+        });
+      }
+      if (sessionStorage.getItem("review-fail")) {
+        sessionStorage.removeItem("review-fail");
+        throw new Error("模拟超时");
+      }
+      options?.onProgress("writing");
       signal.throwIfAborted();
       if (!prompt.includes("loadLatest()")) throw new Error("未收到模拟差异");
       return Promise.resolve(

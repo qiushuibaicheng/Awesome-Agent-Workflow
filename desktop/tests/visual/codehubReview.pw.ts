@@ -6,6 +6,9 @@ import { join } from "node:path";
 
 test("CodeHub 跨站待办、分组排序、文件差异和批注往返", async ({ page }) => {
   test.setTimeout(120000);
+  const deepFolder =
+    "service/src/main/java/com/company/product/domain/inspection/review";
+  const longPath = deepFolder + "/CodeInspectionProgressController.java";
   const dir = await mkdtemp(join(tmpdir(), "aaw-codehub-pw-"));
   try {
     await page.exposeFunction(
@@ -22,14 +25,26 @@ test("CodeHub 跨站待办、分组排序、文件差异和批注往返", async 
               },
               windowsHide: true,
             },
-            (error, stdout, stderr) =>
+            (error, stdout, stderr) => {
+              if (!error && args.includes("changes")) {
+                const data = JSON.parse(stdout) as {
+                  changes: Record<string, unknown>[];
+                };
+                data.changes.push({
+                  ...data.changes[0],
+                  old_path: longPath,
+                  new_path: longPath,
+                });
+                stdout = JSON.stringify(data);
+              }
               resolve({
                 ok: !error,
                 code: error ? 1 : 0,
                 stdout,
                 stderr,
                 durationMs: 0,
-              }),
+              });
+            },
           );
         }),
     );
@@ -72,6 +87,50 @@ test("CodeHub 跨站待办、分组排序、文件差异和批注往返", async 
     const search = tree.getByRole("searchbox", { name: "筛选变更文件" });
     await expect(source).toHaveAttribute("aria-current", "true");
     await expect(tree.getByRole("combobox")).toHaveCount(0);
+    const divider = page.getByRole("separator", { name: "调整变更文件栏宽度" });
+    const deepFile = tree.getByRole("button", { name: longPath });
+    const folderLabel = tree.getByRole("button", {
+      name: deepFolder,
+      exact: true,
+    });
+    const readable = () =>
+      Promise.all(
+        [deepFile, folderLabel].map((row) =>
+          row
+            .locator("[data-file-entry-name]")
+            .evaluate(
+              (node) =>
+                node.scrollWidth <= node.clientWidth + 1 &&
+                node.scrollHeight <= node.clientHeight + 1,
+            ),
+        ),
+      );
+    await expect(folderLabel).toBeVisible();
+    await expect.poll(readable).toEqual([true, true]);
+    const initial = await tree.evaluate((node) => node.clientWidth);
+    const box = (await divider.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 60);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 100, box.y + 60, { steps: 5 });
+    await page.mouse.up();
+    const wider = await tree.evaluate((node) => node.clientWidth);
+    expect(wider).toBeGreaterThan(initial + 90);
+    await expect.poll(readable).toEqual([true, true]);
+    await divider.press("ArrowLeft");
+    expect(await tree.evaluate((node) => node.clientWidth)).toBe(wider - 16);
+    await tree.getByRole("button", { name: "收起全部目录" }).click();
+    await expect(source).toHaveCount(0);
+    await search.fill("review.ts");
+    await expect(source).toBeVisible();
+    await search.clear();
+    await expect(source).toHaveCount(0);
+    await tree.getByRole("button", { name: "定位当前文件" }).click();
+    await expect(source).toBeVisible();
+    await source.press("ArrowLeft");
+    await expect(folder).toBeFocused();
+    await folder.press("ArrowRight");
+    await expect(source).toBeFocused();
+    await tree.getByRole("button", { name: "展开全部目录" }).click();
     await folder.click();
     await expect(source).toHaveCount(0);
     await docs.click();
@@ -95,10 +154,14 @@ test("CodeHub 跨站待办、分组排序、文件差异和批注往返", async 
     await page.getByRole("button", { name: "收起文件树" }).click();
     await expect(tree).toHaveCount(0);
     await page.getByRole("button", { name: "展开文件树" }).click();
+    expect(await tree.evaluate((node) => node.clientWidth)).toBe(wider - 16);
     await page.setViewportSize({ width: 1100, height: 800 });
+    await expect(divider).toBeHidden();
     await tree.getByRole("button", { name: "images/review.png" }).click();
     await expect(page.getByText("二进制文件不提供文本差异。")).toBeVisible();
     await page.setViewportSize({ width: 1440, height: 900 });
+    await divider.dblclick();
+    expect(await tree.evaluate((node) => node.clientWidth)).toBe(initial);
     await source.click();
     await page.getByRole("button", { name: "下一文件" }).click();
     await expect(
@@ -162,7 +225,21 @@ test("CodeHub 跨站待办、分组排序、文件差异和批注往返", async 
         .press("Space");
     }
     await expect(run).toHaveText("检视所选 (2)");
+    await page.evaluate(() => sessionStorage.setItem("review-pause", "1"));
     await run.click();
+    await expect(group.getByText("Agent 分析中")).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(group.getByRole("progressbar")).toHaveAttribute(
+      "aria-valuenow",
+      "0",
+    );
+    await expect(group.getByText(/第 1\/1 批/)).toBeVisible();
+    await expect(group.getByText(/已用 0:0[1-9]/)).toBeVisible();
+    await page.evaluate(() => {
+      sessionStorage.removeItem("review-pause");
+      window.dispatchEvent(new Event("review-continue"));
+    });
     await expect(group.getByText("检视完成 · 2 项成功")).toBeVisible({
       timeout: 30000,
     });
@@ -183,6 +260,16 @@ test("CodeHub 跨站待办、分组排序、文件差异和批注往返", async 
     await expect(remote.getByText(/模拟建议/)).toHaveCount(0);
     await group.getByRole("button", { name: "收起检视结果" }).click();
     await expect(group.getByText(/检视完成/)).toHaveCount(0);
+    await page.evaluate(() => sessionStorage.setItem("review-fail", "1"));
+    await all.click();
+    const retry = group.getByRole("button", { name: "重试失败项" });
+    await expect(retry).toBeVisible({ timeout: 45000 });
+    await expect(group.getByText(/检视失败 · 模拟超时/)).toBeVisible();
+    await retry.click();
+    await expect(group.getByText("检视完成 · 1 项成功")).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(retry).toHaveCount(0);
     await expect(local.getByText("AI 建议")).toHaveCount(1);
   } finally {
     await rm(dir, { recursive: true, force: true });

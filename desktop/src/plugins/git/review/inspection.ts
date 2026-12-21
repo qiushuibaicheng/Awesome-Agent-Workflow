@@ -1,3 +1,4 @@
+import type { AgentPhase, gitAssistant } from "../repository/assist.ts";
 import { parsePatch } from "../diff/patch.ts";
 import {
   githubRepoKey,
@@ -17,10 +18,15 @@ import {
   type GithubReviewAnchor,
 } from "./githubReviewDrafts.ts";
 
-export type InspectionAssistant = (
-  prompt: string,
-  signal: AbortSignal,
-) => Promise<string>;
+export type InspectionAssistant = ReturnType<typeof gitAssistant>;
+
+export interface InspectionProgress {
+  phase: "reading" | "starting" | AgentPhase | "checking";
+  part?: number;
+  parts?: number;
+  files?: number;
+}
+
 export type InspectionResult =
   | { state: "running" }
   | { state: "failed"; message: string }
@@ -29,6 +35,11 @@ export type InspectionResult =
 export interface InspectionBatch {
   readonly phase: "running" | "stopped" | "done";
   readonly total: number;
+  readonly current?: InspectionProgress & {
+    item: ReviewItem;
+    startedAt: number;
+    updatedAt: number;
+  };
   readonly results: Readonly<Record<string, InspectionResult>>;
 }
 
@@ -110,6 +121,7 @@ export async function inspectRequest(
   read: GithubRead,
   assist: InspectionAssistant,
   signal: AbortSignal,
+  report: (progress: InspectionProgress) => void,
 ) {
   const { repository, number } = item;
   const { host, kind } = repository;
@@ -151,20 +163,7 @@ export async function inspectRequest(
     revision,
     title: pr.title,
   });
-  const anchors = new Set<string>();
-  let input = "";
-  async function send() {
-    if (!input) return;
-    signal.throwIfAborted();
-    const output = await assist(
-      [instructions, header, input].join("\n"),
-      signal,
-    );
-    signal.throwIfAborted();
-    suggestions.push(...readSuggestions(output, anchors));
-    input = "";
-    anchors.clear();
-  }
+  const batches: { input: string; anchors: Set<string>; files: number }[] = [];
   // 按文件分批，避免截断补丁后把缺失的上下文当作完整变更。
   const limit = 60000;
   for (const file of items) {
@@ -185,18 +184,39 @@ export async function inspectRequest(
       skipped++;
       continue;
     }
-    if (input.length + block.length > limit) await send();
+    let batch = batches.at(-1);
+    if (!batch || batch.input.length + block.length > limit) {
+      batch = { input: "", anchors: new Set(), files: 0 };
+      batches.push(batch);
+    }
+    const { anchors } = batch;
     for (const row of rows) {
       if (row.kind === "add" && row.next)
         anchors.add(anchorKey({ path, line: row.next, side: "RIGHT" }));
       if (row.kind === "del" && row.old)
         anchors.add(anchorKey({ path, line: row.old, side: "LEFT" }));
     }
-    input += block + "\n";
+    batch.input += block + "\n";
+    batch.files++;
   }
-  if (!input)
+  if (!batches.length)
     throw new Error("没有可检视的文本差异，请检查是否仅有二进制或超大文件。");
-  await send();
+  for (const [index, batch] of batches.entries()) {
+    signal.throwIfAborted();
+    const part = { part: index + 1, parts: batches.length, files: batch.files };
+    report({ ...part, phase: "starting" });
+    const output = await assist(
+      [instructions, header, batch.input].join("\n"),
+      signal,
+      {
+        kind: "inspection",
+        onProgress: (phase) => report({ ...part, phase }),
+      },
+    );
+    signal.throwIfAborted();
+    suggestions.push(...readSuggestions(output, batch.anchors));
+  }
+  report({ phase: "checking" });
   const fresh = await readGithubPull(repository, number, signal, read);
   if (fresh.head.sha !== revision || fresh.state !== "open")
     throw new Error("检视期间请求已更新或关闭，未保存过期建议。");

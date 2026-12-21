@@ -336,6 +336,7 @@ function GithubPullReviewContent({
                 <GithubPullFiles
                   key={pr.head.sha + ":" + (reveal?.attempt ?? 0)}
                   page={page}
+                  treeWidth={review?.treeWidth}
                   revealComment={reveal?.anchor}
                   notes={locations}
                   onFocusNote={focusNote}

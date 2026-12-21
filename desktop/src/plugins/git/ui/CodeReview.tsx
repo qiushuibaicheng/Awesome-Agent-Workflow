@@ -4,7 +4,7 @@ import { useRegisteredSnapshot } from "../../../shared/state/useRegisteredSnapsh
 import type { ReadonlySnapshot } from "../../../shared/state/readonlySnapshot.ts";
 import type { ToolProjectSource } from "../../../shared/ui/ToolProjectSelector.tsx";
 import { EmptyState } from "../../../shared/ui/EmptyState.tsx";
-import { GitBranchIcon } from "../../../shared/ui/icons.tsx";
+import { FileSearchIcon } from "../../../shared/ui/icons.tsx";
 import type {
   ProjectAnnotationEditor,
   ProjectWorkspace,
@@ -104,7 +104,7 @@ export function CodeReviewWorkArea({
   return (
     <div className="grid h-full min-h-0 place-items-center">
       <EmptyState
-        icon={<GitBranchIcon />}
+        icon={<FileSearchIcon />}
         title="选择一个审查请求"
         description="从左侧选择，查看更改和批注。"
       />

@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { reviewFileTree } from "../../../src/plugins/git/review/fileTree.ts";
+import {
+  compactReviewFolder,
+  revealReviewPath,
+  reviewFileTree,
+} from "../../../src/plugins/git/review/fileTree.ts";
 
 const files = [
   "README.md",
@@ -40,4 +44,29 @@ it("筛选只保留匹配路径及祖先，按旧名检索也定位到新文件"
   expect([...root.folders.keys()]).toEqual(["lib"]);
   expect(ordered.map((f) => f.filename)).toEqual(["lib/tools/new.ts"]);
   expect(reviewFileTree(files, "missing").ordered).toEqual([]);
+});
+
+it("压缩单链目录，在分支和含直属文件的目录停止，定位只打开目标祖先", () => {
+  const paths = [
+    "app/src/main/a/b/a.ts",
+    "app/src/main/a/b/lib/b.ts",
+    "app/src/main/other/c.ts",
+  ];
+  const { root, folders, ordered } = reviewFileTree(
+    paths.map((filename) => ({ filename, additions: 1, deletions: 0 })),
+    "",
+  );
+  const { leaf, name } = compactReviewFolder(root, root.folders.get("app")!);
+  expect(name).toBe("app/src/main");
+  expect(compactReviewFolder(leaf, leaf.folders.get("a")!).name).toBe("a/b");
+  expect(ordered.map((file) => file.filename)).toEqual([
+    paths[1],
+    paths[0],
+    paths[2],
+  ]);
+  expect([...revealReviewPath(folders, paths[0]!)]).toEqual([
+    "app/src/main/a/b/lib",
+    "app/src/main/other",
+  ]);
+  expect(folders.size).toBe(4);
 });

@@ -1,3 +1,7 @@
+import {
+  readColumnWidth,
+  saveColumnWidth,
+} from "../../../shared/ui/controls/columnWidth.ts";
 import { createStore } from "zustand";
 import type { HostStorage } from "../../host/types.ts";
 import type { CodehubCli } from "../codehub/cli.ts";
@@ -45,6 +49,7 @@ export function createCodehubReviewWorkspace(
   cli: CodehubCli,
 ) {
   const drafts = createGithubDraftStorage(storage);
+  const treeWidthKey = "aaw-desktop/layout/review-tree-width/v1";
   const state = createStore<ReviewSnapshot>(() => ({
     viewer: null,
     teams: null,
@@ -107,17 +112,26 @@ export function createCodehubReviewWorkspace(
     active = controller;
     const { signal } = controller;
     const results: Record<string, InspectionResult> = {};
-    const report = (phase: InspectionBatch["phase"]) => {
+    const report = (
+      phase: InspectionBatch["phase"],
+      current?: InspectionBatch["current"],
+    ) => {
       if (active === controller)
         state.setState({
-          batch: { phase, total: queue.size, results: { ...results } },
+          batch: { phase, total: queue.size, results: { ...results }, current },
         });
     };
     try {
       for (const [key, item] of queue) {
         if (signal.aborted) break;
         results[key] = { state: "running" };
-        report("running");
+        const startedAt = Date.now();
+        report("running", {
+          item,
+          startedAt,
+          updatedAt: startedAt,
+          phase: "reading",
+        });
         try {
           await verifyViewer(viewer);
           signal.throwIfAborted();
@@ -126,6 +140,15 @@ export function createCodehubReviewWorkspace(
             read,
             assist,
             signal,
+            (progress) => {
+              if (!signal.aborted && results[key]?.state === "running")
+                report("running", {
+                  item,
+                  startedAt,
+                  updatedAt: Date.now(),
+                  ...progress,
+                });
+            },
           );
           await verifyViewer(viewer);
           signal.throwIfAborted();
@@ -175,6 +198,11 @@ export function createCodehubReviewWorkspace(
   return {
     state,
     groupPreferences: createReviewGroupPreferences(storage),
+    treeWidth: {
+      read: () => readColumnWidth(storage, treeWidthKey),
+      save: (width: number | null) =>
+        saveColumnWidth(storage, treeWidthKey, width ?? 0),
+    },
     read,
     readDrafts: get,
     connect() {

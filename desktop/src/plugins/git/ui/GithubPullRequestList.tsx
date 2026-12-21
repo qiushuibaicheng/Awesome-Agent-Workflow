@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRegisteredSnapshot } from "../../../shared/state/useRegisteredSnapshot.ts";
 import {
   inspectionKey,
@@ -10,10 +10,13 @@ import {
   ActionButton,
   Badge,
   Checkbox,
+  ProgressBar,
   Spinner,
 } from "../../../shared/ui/controls.tsx";
 import { NavigationRow } from "../../../shared/ui/NavigationRow.tsx";
 import {
+  BrainIcon,
+  BotIcon,
   ChevronRightIcon,
   GitBranchIcon,
   GripVerticalIcon,
@@ -357,6 +360,9 @@ function InspectionActions({
   const results = Object.values(batch?.results ?? {});
   const completed = results.filter((r) => r.state === "done").length;
   const failed = results.filter((r) => r.state === "failed").length;
+  const retries = items.filter(
+    (item) => batch?.results[inspectionKey(item)]?.state === "failed",
+  );
   const targets = isChoosing
     ? items.filter((item) => checked.has(inspectionKey(item)))
     : items;
@@ -378,6 +384,17 @@ function InspectionActions({
           >
             停止
           </ActionButton>
+          {batch.current && <InspectionStatus current={batch.current} />}
+          {batch.total > 1 && (
+            <div className="flex w-full px-2 pb-1">
+              <ProgressBar
+                label="已处理的检视请求"
+                value={completed + failed}
+                max={batch.total}
+                className="h-1 w-full"
+              />
+            </div>
+          )}
         </>
       ) : (
         <>
@@ -431,6 +448,15 @@ function InspectionActions({
             {completed} 项成功
             {failed > 0 ? " · " + failed + " 项失败" : ""}
           </span>
+          {retries.length > 0 && (
+            <ActionButton
+              size="compact"
+              tone="ghost"
+              onClick={() => void review.run(retries, assist)}
+            >
+              重试失败项
+            </ActionButton>
+          )}
           <IconButton
             aria-label="收起检视结果"
             data-hint="收起检视结果"
@@ -442,5 +468,65 @@ function InspectionActions({
         </div>
       ) : null}
     </>
+  );
+}
+
+const inspectionLabels = {
+  reading: "读取变更",
+  starting: "启动 Agent",
+  waiting: "等待 Agent 响应",
+  thinking: "Agent 分析中",
+  writing: "生成检视结果",
+  checking: "核对提交版本",
+};
+
+function InspectionStatus({
+  current,
+}: {
+  current: NonNullable<InspectionBatch["current"]>;
+}) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const { item, startedAt, updatedAt, phase, part, parts, files } = current;
+  const elapsed = Math.max(0, Math.floor((now - startedAt) / 1000));
+  const idle = Math.floor((now - updatedAt) / 1000);
+  const isSilent =
+    (phase === "thinking" || phase === "writing" || phase === "waiting") &&
+    idle >= 15;
+  const Icon = phase === "thinking" ? BrainIcon : BotIcon;
+  return (
+    <div className="w-full min-w-0 px-2 pb-1 text-ui-caption text-ink-mute">
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate" data-hint={item.title}>
+          {item.repository.name} #{item.number}
+        </span>
+        {part && (
+          <span>
+            第 {part}/{parts} 批 · {files} 个文件
+          </span>
+        )}
+      </div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-1">
+        <span
+          role="status"
+          className="turn-process-row inline-flex items-center gap-1"
+        >
+          <Icon className="ui-icon-14" />
+          <span className={isSilent ? "" : "turn-status-shimmer"}>
+            {isSilent ? "等待响应" : inspectionLabels[phase]}
+          </span>
+        </span>
+        <span className="tabular-nums">
+          {isSilent && (
+            <span className="text-warn-ink">{idle} 秒无新进度 · </span>
+          )}
+          已用 {Math.floor(elapsed / 60)}:
+          {String(elapsed % 60).padStart(2, "0")}
+        </span>
+      </div>
+    </div>
   );
 }

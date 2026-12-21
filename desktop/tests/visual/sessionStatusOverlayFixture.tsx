@@ -41,7 +41,7 @@ import { ActionButton } from "../../src/shared/ui/controls.tsx";
 import { HintTooltip } from "../../src/shared/ui/controls/HintTooltip.tsx";
 import {
   ClockIcon,
-  GitBranchIcon,
+  FileSearchIcon,
   KanbanIcon,
   MessageCircleIcon,
   PuzzleIcon,
@@ -645,7 +645,7 @@ export function RightPanelFixture() {
       workbench.register("sidebar", {
         id: "code-review",
         label: "代码审查",
-        Icon: GitBranchIcon,
+        Icon: FileSearchIcon,
         activeIconSrc: activeCodeReviewIcon,
         View: () => null,
       });

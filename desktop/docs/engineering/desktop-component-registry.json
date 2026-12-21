@@ -416,7 +416,7 @@
   },
   "plugins/git/ui/GithubPullRequestList.tsx": {
     "definitions": {
-      "导航与列表": ["GithubPullRequestList", "InspectionActions"]
+      "导航与列表": ["GithubPullRequestList", "InspectionActions", "InspectionStatus"]
     },
     "targets": []
   },
@@ -448,7 +448,7 @@
       ]
     },
     "targets": [
-      "apply/gitWorkspaceActivity/sidebar/\"code-review\"/Icon → shared/ui/icons.tsx#GitBranchIcon",
+      "apply/gitWorkspaceActivity/sidebar/\"code-review\"/Icon → shared/ui/icons.tsx#FileSearchIcon",
       "apply/gitWorkspaceActivity/sidebar/\"code-review\"/View → (inline)",
       "apply/gitWorkspaceActivity/sidebar/\"code-review\"/WorkArea → (inline)",
       "apply/panels → plugins/git/ui/workbench.tsx#apply/panel",
@@ -2565,6 +2565,7 @@
         "EllipsisIcon",
         "FileDiffIcon",
         "FileIcon",
+        "FileSearchIcon",
         "FileTreeIcon",
         "FitIcon",
         "FolderGlyph",

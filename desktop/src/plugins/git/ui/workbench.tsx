@@ -25,7 +25,7 @@ import {
   pathName,
   projectFolderPath,
 } from "../../../shared/panelPaths.ts";
-import { FileDiffIcon, GitBranchIcon } from "../../../shared/ui/icons.tsx";
+import { FileDiffIcon, FileSearchIcon } from "../../../shared/ui/icons.tsx";
 import activeCodeReviewIcon from "../../../shared/assets/activity-rail/code-review.webp";
 import { FileDisplayIcon } from "../../../shared/ui/file-icons/fileDisplay.tsx";
 import { resolveIconName } from "../../../shared/ui/file-icons/fileDisplayHelpers.ts";
@@ -298,7 +298,7 @@ export function apply(ctx: Context): void {
         id: "code-review",
         label: "代码审查",
         order: 40,
-        Icon: GitBranchIcon,
+        Icon: FileSearchIcon,
         activeIconSrc: activeCodeReviewIcon,
         keepMounted: true,
         View: ({ project }) => (

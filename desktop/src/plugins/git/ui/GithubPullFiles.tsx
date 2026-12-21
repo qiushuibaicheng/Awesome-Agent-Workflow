@@ -1,11 +1,16 @@
-import { useId, useMemo, useState } from "react";
-import { reviewFileTree } from "../review/fileTree.ts";
+import { useId, useMemo, useRef, useState } from "react";
+import { ColumnResizer } from "../../../shared/ui/controls/ColumnResizer.tsx";
+import { clampWidth } from "../../../shared/ui/controls/columnWidth.ts";
+import type { GithubReviewWorkspace } from "../review/githubReviewWorkspace.ts";
+import { reviewFileTree, revealReviewPath } from "../review/fileTree.ts";
 import { ReviewFileTree } from "./ReviewFileTree.tsx";
 import { EmptyState } from "../../../shared/ui/EmptyState.tsx";
 import { IconButton } from "../../../shared/ui/IconButton.tsx";
 import { PageFilterSearch } from "../../../shared/ui/PageFilterControls.tsx";
 import {
   ChevronRightIcon,
+  ChevronsDownIcon,
+  FileTreeIcon,
   FileDiffIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
@@ -19,12 +24,14 @@ import type { GithubNoteLocation } from "./GithubPullNotes.tsx";
 
 export function GithubPullFiles({
   page,
+  treeWidth,
   revealComment,
   notes,
   onFocusNote,
   onAddComment,
 }: {
   page: GithubPage<GithubPullFile>;
+  treeWidth?: GithubReviewWorkspace["treeWidth"];
   revealComment?: GithubNoteLocation;
   notes: readonly GithubNoteLocation[];
   onAddComment?: (path: string, side: "old" | "new", line: number) => void;
@@ -33,24 +40,40 @@ export function GithubPullFiles({
   const [selectedPath, select] = useState(revealComment?.path);
   const [query, setQuery] = useState("");
   const treeId = useId();
+  const area = useRef<HTMLElement>(null);
+  const pane = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(() => {
+    const saved = treeWidth?.read();
+    return saved ? clampWidth(saved, 160, 640) : null;
+  });
+  function commitWidth(value: number | null) {
+    setWidth(value);
+    treeWidth?.save(value);
+  }
   const [isTreeOpen, setTreeOpen] = useState(true);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const needle = query.trim().toLowerCase();
-  const { root, ordered: visible } = useMemo(
-    () => reviewFileTree(page.items, needle),
-    [page.items, needle],
-  );
+  const [filteredCollapsed, setFilteredCollapsed] = useState<
+    ReadonlySet<string>
+  >(new Set());
+  const closed = needle ? filteredCollapsed : collapsed;
+  const changeClosed = needle ? setFilteredCollapsed : setCollapsed;
+  const [revealId, setRevealId] = useState(0);
+  const {
+    root,
+    ordered: visible,
+    folders,
+  } = useMemo(() => reviewFileTree(page.items, needle), [page.items, needle]);
   function toggleFolder(path: string) {
-    const next = new Set(collapsed);
+    const next = new Set(closed);
     if (!next.delete(path)) next.add(path);
-    setCollapsed(next);
+    changeClosed(next);
   }
   function selectFile(path: string) {
     select(path);
-    if (collapsed.size)
-      setCollapsed(
-        new Set([...collapsed].filter((dir) => !path.startsWith(dir + "/"))),
-      );
+    if (collapsed.size) setCollapsed(revealReviewPath(collapsed, path));
+    if (needle) setFilteredCollapsed(revealReviewPath(filteredCollapsed, path));
+    setRevealId((id) => id + 1);
   }
   const index = Math.max(
     0,
@@ -102,40 +125,109 @@ export function GithubPullFiles({
 
   return (
     <section
+      ref={area}
       aria-label="文件差异"
       className="@container/files h-full min-h-0 min-w-0 bg-base"
     >
       <div className="flex h-full min-h-0 flex-col @[40rem]/files:flex-row">
         {isTreeOpen && (
-          <nav
-            id={treeId}
-            aria-label="变更文件"
-            className="flex min-h-0 min-w-0 shrink-0 flex-col border-b border-line bg-surface max-h-[40%] @[40rem]/files:max-h-none @[40rem]/files:w-[clamp(12rem,26%,17rem)] @[40rem]/files:border-r @[40rem]/files:border-b-0"
-          >
-            <h3 className="shrink-0 px-3 pt-2 pb-1.5 text-ui-sm font-semibold">
-              变更文件
-            </h3>
-            <PageFilterSearch
-              label="筛选变更文件"
-              placeholder="按路径筛选"
-              className="mx-2 mb-1 shrink-0"
-              compact
-              value={query}
-              onChange={(value) => {
-                setQuery(value);
-                setCollapsed(new Set());
-              }}
-            />
-            {file && (
-              <ReviewFileTree
-                root={root}
-                activePath={file.filename}
-                collapsed={collapsed}
-                onToggle={toggleFolder}
-                onSelect={selectFile}
+          <>
+            <nav
+              ref={pane}
+              style={
+                {
+                  "--review-tree-width": width ? width + "px" : undefined,
+                } as React.CSSProperties
+              }
+              id={treeId}
+              aria-label="变更文件"
+              className="flex min-h-0 min-w-0 shrink-0 flex-col border-b border-line bg-surface max-h-[40%] @[40rem]/files:max-h-none @[40rem]/files:w-[var(--review-tree-width,clamp(12rem,26%,17rem))] @[40rem]/files:max-w-[calc(100%-321px)] @[40rem]/files:border-b-0"
+            >
+              <div className="flex shrink-0 items-center gap-1 pl-3 pr-1.5 pt-1.5 pb-1">
+                <h3 className="flex-1 text-ui-sm font-semibold">
+                  变更文件{" "}
+                  <span className="font-normal text-ink-mute">
+                    {visible.length}
+                  </span>
+                </h3>
+                {file && (
+                  <IconButton
+                    iconSize="compact"
+                    aria-label="定位当前文件"
+                    data-hint="定位当前文件"
+                    onClick={() => selectFile(file.filename)}
+                  >
+                    <FileTreeIcon className="ui-icon-14" />
+                  </IconButton>
+                )}
+                {folders.size > 0 && (
+                  <IconButton
+                    iconSize="compact"
+                    aria-label={closed.size ? "展开全部目录" : "收起全部目录"}
+                    data-hint={closed.size ? "展开全部目录" : "收起全部目录"}
+                    onClick={() =>
+                      changeClosed(closed.size ? new Set() : folders)
+                    }
+                  >
+                    <ChevronsDownIcon
+                      className={
+                        closed.size ? "ui-icon-14" : "ui-icon-14 rotate-180"
+                      }
+                    />
+                  </IconButton>
+                )}
+              </div>
+              <PageFilterSearch
+                label="筛选变更文件"
+                placeholder="按路径筛选"
+                className="mx-2 mb-1 shrink-0"
+                compact
+                value={query}
+                onChange={(value) => {
+                  setQuery(value);
+                  setFilteredCollapsed(new Set());
+                }}
               />
-            )}
-          </nav>
+              {file && (
+                <ReviewFileTree
+                  root={root}
+                  activePath={file.filename}
+                  collapsed={closed}
+                  revealId={revealId}
+                  onToggle={toggleFolder}
+                  onSelect={selectFile}
+                />
+              )}
+            </nav>
+            <div className="hidden @[40rem]/files:block">
+              <ColumnResizer
+                label="调整变更文件栏宽度"
+                hint="左右拖动调整宽度，双击恢复默认"
+                placement="seam"
+                growDirection="end"
+                paneRef={pane}
+                defaultWidthPx={220}
+                minPx={160}
+                maxPx={640}
+                readWidth={() => pane.current?.offsetWidth ?? 220}
+                readBounds={() => ({
+                  min: 160,
+                  max: Math.max(
+                    160,
+                    Math.min(640, (area.current?.clientWidth ?? 961) - 321),
+                  ),
+                })}
+                onPreviewWidth={(next) =>
+                  pane.current?.style.setProperty(
+                    "--review-tree-width",
+                    next + "px",
+                  )
+                }
+                onCommitWidth={commitWidth}
+                onReset={() => commitWidth(null)}
+              />
+            </div>
+          </>
         )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {page.hasMore && (
@@ -160,11 +252,16 @@ export function GithubPullFiles({
                   )}
                 </IconButton>
                 <span
-                  className="min-w-0 flex-1 truncate text-ui-sm font-mono"
+                  className="min-w-0 flex-1 truncate text-left text-ui-sm font-mono"
+                  dir="rtl"
                   data-hint={file.filename}
                 >
-                  {file.previous_filename ? file.previous_filename + " → " : ""}
-                  {file.filename}
+                  <bdi dir="ltr">
+                    {file.previous_filename
+                      ? file.previous_filename + " → "
+                      : ""}
+                    {file.filename}
+                  </bdi>
                 </span>
                 <GitLineTotals
                   added={file.additions}
