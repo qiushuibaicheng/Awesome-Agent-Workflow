@@ -63,6 +63,38 @@ test("CodeHub 跨站待办、分组排序、文件差异和批注往返", async 
     await page.getByRole("tab", { name: "摘要" }).click();
     await expect(page.getByText("open CR", { exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "更改" }).click();
+    const tree = page.getByRole("navigation", { name: "变更文件" });
+    const source = tree.getByRole("button", { name: "src/review.ts" });
+    const folder = tree.getByRole("button", { name: "src", exact: true });
+    const docs = tree.getByRole("button", { name: "docs/review.md" });
+    const search = tree.getByRole("searchbox", { name: "筛选变更文件" });
+    await expect(source).toHaveAttribute("aria-current", "true");
+    await expect(tree.getByRole("combobox")).toHaveCount(0);
+    await folder.click();
+    await expect(source).toHaveCount(0);
+    await docs.click();
+    await expect(docs).toHaveAttribute("aria-current", "true");
+    await page.getByRole("button", { name: "标记已阅" }).click();
+    await expect(
+      tree.getByRole("button", { name: "docs/review.md，已阅" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "上一文件" }).click();
+    await expect(folder).toHaveAttribute("aria-expanded", "true");
+    await expect(source).toHaveAttribute("aria-current", "true");
+    await search.fill("guide.md");
+    await expect(docs).toHaveAttribute("aria-current", "true");
+    await expect(source).toHaveCount(0);
+    await search.fill("missing-file");
+    await expect(page.getByText("没有匹配的文件")).toBeVisible();
+    await search.clear();
+    await page.getByRole("button", { name: "收起文件树" }).click();
+    await expect(tree).toHaveCount(0);
+    await page.getByRole("button", { name: "展开文件树" }).click();
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await tree.getByRole("button", { name: "images/review.png" }).click();
+    await expect(page.getByText("二进制文件不提供文本差异。")).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await source.click();
     await page.getByRole("button", { name: "下一文件" }).click();
     await expect(
       page.getByText(/docs\/guide.md → docs\/review.md/),
@@ -85,7 +117,10 @@ test("CodeHub 跨站待办、分组排序、文件差异和批注往返", async 
       .locator("article")
       .filter({ hasText: "建议在加载前检查当前项目。" });
     await expect(card).toHaveCount(1);
+    await docs.click();
+    await folder.click();
     await card.getByRole("button", { name: "review.ts:42" }).click();
+    await expect(source).toHaveAttribute("aria-current", "true");
     await expect(
       page.locator("[data-diff-annotation-location=true]"),
     ).toHaveCount(1);

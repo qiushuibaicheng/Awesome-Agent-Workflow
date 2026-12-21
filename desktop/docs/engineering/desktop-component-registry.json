@@ -426,6 +426,12 @@
     },
     "targets": []
   },
+  "plugins/git/ui/ReviewFileTree.tsx": {
+    "definitions": {
+      "导航与列表": ["ReviewFileTree", "ReviewFileTree/entries"]
+    },
+    "targets": []
+  },
   "plugins/git/ui/GithubReviewResource.tsx": {
     "definitions": {
       "状态与统计": ["GithubReviewResource"]
