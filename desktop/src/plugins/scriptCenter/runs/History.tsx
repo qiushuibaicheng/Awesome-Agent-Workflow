@@ -2,12 +2,9 @@ import { useState } from "react";
 import { useStore } from "zustand";
 import { PageHeader } from "../../../shared/ui/PageHeader.tsx";
 import { ActionButton, Listbox } from "../../../shared/ui/controls.tsx";
-import { FileIcon } from "../../../shared/ui/icons.tsx";
 import { settingsInputClass } from "../../../shared/ui/inputStyles.ts";
-import { pathName } from "../../../shared/panelPaths.ts";
 import type { ScriptCenter } from "../library/state.ts";
 import type { ScriptRun } from "../types.ts";
-import { distinctOutputs } from "./execution.ts";
 import { elapsed, formatTime, runLabels } from "../runs/format.ts";
 import { RunStatus } from "../ui/common.tsx";
 
@@ -62,78 +59,7 @@ export function Records({
     </div>
   );
 }
-export function ArtifactList({
-  center,
-  files,
-  compact = false,
-  filtered = false,
-}: {
-  center: ScriptCenter;
-  files: readonly { run: ScriptRun; path: string }[];
-  compact?: boolean;
-  filtered?: boolean;
-}) {
-  return (
-    <div className="divide-y divide-line">
-      {files.map(({ run, path }) => (
-        <div
-          key={run.id + ":" + path}
-          className={
-            compact
-              ? "flex items-center gap-2 px-1 py-2"
-              : "flex flex-wrap items-center gap-3 py-3"
-          }
-        >
-          <FileIcon className="ui-icon-20 text-ink-mute" />
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-medium" data-hint={path}>
-              {pathName(path)}
-            </p>
-            <p className="truncate text-ui-sm text-ink-mute">
-              {run.name} · {formatTime(run.startedAt)}
-              {!compact && " · " + path}
-            </p>
-          </div>
-          {!compact && (
-            <ActionButton
-              tone="ghost"
-              size="compact"
-              onClick={() => center.show({ kind: "receipt", run })}
-            >
-              运行详情
-            </ActionButton>
-          )}
-          <ActionButton
-            tone={compact ? "ghost" : "secondary"}
-            data-hint={path}
-            size="compact"
-            onClick={() =>
-              void center.host.files
-                .openInFileManager(path, "reveal")
-                .catch(center.report)
-            }
-          >
-            显示位置
-          </ActionButton>
-        </div>
-      ))}
-      {!files.length && (
-        <p className="px-2 py-8 text-center text-ui-sm text-ink-mute">
-          {filtered
-            ? "没有匹配的文件"
-            : "在脚本详情的运行参数里添加产物路径，执行成功后可在这里查看。"}
-        </p>
-      )}
-    </div>
-  );
-}
-export function History({
-  center,
-  artifacts,
-}: {
-  center: ScriptCenter;
-  artifacts: boolean;
-}) {
+export function History({ center }: { center: ScriptCenter }) {
   const runs = useStore(center.store, (s) => s.runs);
   const hasTotals = useStore(center.store, (s) => s.daily.length > 0);
   const active = useStore(center.store, (s) => s.active);
@@ -145,74 +71,51 @@ export function History({
     [run.name, run.fileName, run.profile].some((value) =>
       value.toLowerCase().includes(text),
     );
-  const matches = artifacts
-    ? []
-    : runs.filter(
-        (run) => (filter === "all" || run.status === filter) && matchesRun(run),
-      );
-  const query = text.replaceAll("\\", "/");
-  const files = artifacts
-    ? runs.flatMap((run) => {
-        const includeAll = matchesRun(run);
-        return distinctOutputs(run.artifacts)
-          .filter(
-            (path) =>
-              includeAll ||
-              path.toLowerCase().replaceAll("\\", "/").includes(query),
-          )
-          .map((path) => ({ path, run }));
-      })
-    : [];
+  const matches = runs.filter(
+    (run) => (filter === "all" || run.status === filter) && matchesRun(run),
+  );
   return (
     <div className="sc-work">
       <PageHeader
-        title={artifacts ? "运行产物" : "运行记录"}
-        count={artifacts ? files.length : matches.length}
-        description={
-          artifacts
-            ? "显示方案指定且运行成功后存在的文件，文件保留在原处。"
-            : "保留最近 100 次运行和输出摘要。"
-        }
+        title="运行记录"
+        count={matches.length}
+        description="保留最近 100 次运行和输出摘要。"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <input
-              aria-label={artifacts ? "搜索运行产物" : "搜索运行记录"}
+              aria-label="搜索运行记录"
               className={`${settingsInputClass} max-w-56`}
-              placeholder={artifacts ? "查找文件或脚本" : "搜索脚本或参数方案"}
+              placeholder="搜索脚本或参数方案"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
-            {!artifacts && (
-              <>
-                <Listbox
-                  label="按状态筛选"
-                  value={filter}
-                  onChange={setFilter}
-                  options={[
-                    { value: "all", label: "全部状态" },
-                    ...Object.entries(runLabels).map(([value, label]) => ({
-                      value,
-                      label,
-                    })),
-                  ]}
-                />
-                {(runs.length > 0 || hasTotals) && (
-                  <ActionButton
-                    tone="ghost"
-                    size="compact"
-                    disabled={!!active}
-                    data-hint={active ? "运行结束后可以清空记录" : undefined}
-                    onClick={() => center.show({ kind: "clearHistory" })}
-                  >
-                    {runs.length ? "清空全部记录" : "清除统计"}
-                  </ActionButton>
-                )}
-              </>
+            <Listbox
+              label="按状态筛选"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: "all", label: "全部状态" },
+                ...Object.entries(runLabels).map(([value, label]) => ({
+                  value,
+                  label,
+                })),
+              ]}
+            />
+            {(runs.length > 0 || hasTotals) && (
+              <ActionButton
+                tone="ghost"
+                size="compact"
+                disabled={!!active}
+                data-hint={active ? "运行结束后可以清空记录" : undefined}
+                onClick={() => center.show({ kind: "clearHistory" })}
+              >
+                {runs.length ? "清空全部记录" : "清除统计"}
+              </ActionButton>
             )}
           </div>
         }
       />
-      {active && !artifacts && (
+      {active && (
         <div
           role="status"
           className="flex items-center gap-3 rounded-control bg-info-bg px-3 py-2 text-ui-sm text-info-ink"
@@ -237,17 +140,11 @@ export function History({
           </ActionButton>
         </div>
       )}
-      {artifacts ? (
-        <ArtifactList files={files} center={center} filtered={!!text} />
-      ) : (
-        <Records
-          center={center}
-          rows={matches}
-          empty={
-            text || filter !== "all" ? "没有匹配的运行记录" : "暂无运行记录"
-          }
-        />
-      )}
+      <Records
+        center={center}
+        rows={matches}
+        empty={text || filter !== "all" ? "没有匹配的运行记录" : "暂无运行记录"}
+      />
     </div>
   );
 }

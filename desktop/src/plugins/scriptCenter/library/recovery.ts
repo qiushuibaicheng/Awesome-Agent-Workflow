@@ -46,7 +46,6 @@ function copyProfile(p: RunProfile): RunProfile {
     cwd: p.cwd,
     timeoutSeconds: p.timeoutSeconds,
     stdin: p.stdin,
-    outputs: p.outputs,
     fields: p.fields.map(({ label, kind, option, value, enabled }) => ({
       label,
       kind,

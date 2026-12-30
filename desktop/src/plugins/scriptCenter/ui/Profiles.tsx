@@ -265,7 +265,6 @@ export function ProfileDialog({ center, script }: Props) {
   const [profile, setProfile] = useState<RunProfile>(initial);
   const [copy, setCopy] = useState(false);
   const [remove, setRemove] = useState(false);
-  const [outputs, setOutputs] = useState(initial.outputs.join("\n"));
   const close = () => center.show(null);
   const patch = (data: Partial<RunProfile>) =>
     setProfile((prev) => ({ ...prev, ...data }));
@@ -300,10 +299,6 @@ export function ProfileDialog({ center, script }: Props) {
       name,
       cwd,
       id: copy ? newId() : profile.id,
-      outputs: outputs
-        .split(/\r?\n/)
-        .map((path) => path.trim())
-        .filter(Boolean),
     };
     prepareProfile(next, script.language);
     center.changeScript(script.id, (s) => ({
@@ -338,9 +333,8 @@ export function ProfileDialog({ center, script }: Props) {
     <Dialog
       title={copy ? "另存为参数方案" : "配置运行参数"}
       dirty={
-        outputs !== initial.outputs.join("\n") ||
-        (profile !== initial &&
-          JSON.stringify(profile) !== JSON.stringify(initial))
+        profile !== initial &&
+        JSON.stringify(profile) !== JSON.stringify(initial)
       }
       close={close}
       submit={save}
@@ -479,10 +473,10 @@ export function ProfileDialog({ center, script }: Props) {
           )}
         </div>
       ))}
-      <Disclosure className="min-w-0" layout="row" summary="标准输入和运行产物">
-        <div className="mt-3 grid gap-3">
+      <Disclosure className="min-w-0" layout="row" summary="标准输入">
+        <div className="mt-3">
           <Field
-            label="标准输入"
+            label="输入内容"
             hint={
               script.language === "powershell"
                 ? "按 UTF-8 写入后关闭。Windows PowerShell 5.1 读取中文前，可在脚本中设置 [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)。"
@@ -494,17 +488,6 @@ export function ProfileDialog({ center, script }: Props) {
               aria-label="标准输入"
               value={profile.stdin}
               onChange={(event) => patch({ stdin: event.target.value })}
-            />
-          </Field>
-          <Field
-            label="产物路径"
-            hint="每行一个完整文件路径或相对于工作目录的路径。成功后登记已存在的文件。"
-          >
-            <textarea
-              className={settingsTextareaClass}
-              aria-label="产物路径"
-              value={outputs}
-              onChange={(event) => setOutputs(event.target.value)}
             />
           </Field>
         </div>

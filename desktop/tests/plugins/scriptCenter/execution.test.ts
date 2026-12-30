@@ -98,7 +98,6 @@ describe("运行前的独立快照", () => {
     const script = {
       ...example({
         cwd: " C:\\仓库\\个人 ",
-        outputs: ["out.txt", "out.txt", "D:\\日志.txt"],
         fields,
         stdin: "第一行\n第二行",
         timeoutSeconds: 37,
@@ -122,7 +121,6 @@ describe("运行前的独立快照", () => {
       stdin: "第一行\n第二行",
       timeoutMs: 37000,
     });
-    expect(launch.outputs).toEqual(["C:/仓库/个人/out.txt", "D:/日志.txt"]);
     expect(launch.profile.name).toBe("每日");
     expect(launch.origin).toBe("overview");
   });
@@ -156,18 +154,9 @@ describe("运行前的独立快照", () => {
     expect(() =>
       prepareLaunch({ ...example(), draft: " " }, [py], "detail"),
     ).toThrow(/草稿/);
-    expect(() =>
-      prepareProfile({ ...p, outputs: ["输出.log"] }, "node"),
-    ).toThrow(/工作目录/);
-    expect(() =>
-      prepareProfile({ ...p, outputs: ["//share/logs"] }, "node"),
-    ).toThrow(/绝对路径/);
-    expect(() =>
-      prepareProfile(
-        { ...p, outputs: Array.from({ length: 21 }, () => "/a") },
-        "node",
-      ),
-    ).toThrow(/20/);
+    expect(() => prepareProfile({ ...p, cwd: "//share/logs" }, "node")).toThrow(
+      /工作目录需要本机绝对路径/,
+    );
     expect(() =>
       prepareProfile({ ...p, stdin: "字".repeat(90000) }, "node"),
     ).toThrow(/标准输入/);
@@ -176,22 +165,8 @@ describe("运行前的独立快照", () => {
         prepareProfile({ ...p, fields: [{ ...field, value }] }, "batch"),
       ).toThrow(/特殊字符/);
   });
-  it("产物只记录约定路径且成功后实际存在的文件，错误时跳过检查", async () => {
-    const launch = prepareLaunch(
-      example({ cwd: "/tmp", outputs: ["report.md", "folder", "missing"] }),
-      [py],
-      "detail",
-    );
-    const stat = vi.fn((path: string) =>
-      path.endsWith("missing")
-        ? Promise.reject(new Error("不存在"))
-        : Promise.resolve({
-            name: path,
-            path,
-            directory: path.endsWith("folder"),
-            symlink: false,
-          }),
-    );
+  it("进程返回后按真实退出状态生成回执，不依赖工作目录内的文件", async () => {
+    const launch = prepareLaunch(example({ cwd: "/tmp" }), [py], "detail");
     const run = (result: ScriptRunResult) =>
       execute(
         launch,
@@ -199,13 +174,15 @@ describe("运行前的独立快照", () => {
           discover: () => Promise.resolve([]),
           run: () => Promise.resolve(result),
         },
-        { stat },
         new AbortController().signal,
         () => {},
       );
-    expect((await run(success)).artifacts).toEqual(["/tmp/report.md"]);
+    expect(await run(success)).toMatchObject({
+      status: "success",
+      stdout: success.stdout,
+      cwd: "/tmp",
+    });
     expect(await run({ ...success, ok: false, code: 8 })).toMatchObject({
-      artifacts: [],
       status: "error",
       exitCode: 8,
     });
@@ -213,7 +190,6 @@ describe("运行前的独立快照", () => {
       (await run({ ...success, ok: false, code: -1, failure: "timeout" }))
         .status,
     ).toBe("timeout");
-    expect(stat).toHaveBeenCalledTimes(3);
   });
   it("超长日志截取首尾不切断表情，不保存参数或标准输入", async () => {
     const launch = prepareLaunch(
@@ -235,7 +211,6 @@ describe("运行前的独立快照", () => {
         discover: () => Promise.resolve([]),
         run: () => Promise.resolve({ ...success, stdout: log, stderr: log }),
       },
-      testHost().files,
       new AbortController().signal,
       () => {},
     );

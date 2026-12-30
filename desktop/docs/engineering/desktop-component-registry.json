@@ -2342,7 +2342,6 @@
   "plugins/scriptCenter/runs/History.tsx": {
     "definitions": {
       "导航与列表": [
-        "ArtifactList",
         "History",
         "Records"
       ]
@@ -2386,7 +2385,6 @@
       ]
     },
     "targets": [
-      "Icon → shared/ui/icons.tsx#ArchiveIcon",
       "Icon → shared/ui/icons.tsx#BarChart3Icon",
       "Icon → shared/ui/icons.tsx#ClockIcon",
       "ScriptSidebar/branchView/plugins/scriptCenter/sidebar/ScriptSidebar.tsx#BranchContents@render → (inline)",

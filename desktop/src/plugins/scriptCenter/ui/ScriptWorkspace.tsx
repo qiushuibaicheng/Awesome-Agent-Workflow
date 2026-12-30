@@ -131,12 +131,8 @@ export function ScriptWorkspace(props: WorkspaceProps) {
       {state.ready &&
         (state.page === "script" && script ? (
           <Detail key={script.id} center={center} script={script} />
-        ) : state.page === "history" || state.page === "artifacts" ? (
-          <History
-            key={state.page}
-            center={center}
-            artifacts={state.page === "artifacts"}
-          />
+        ) : state.page === "history" ? (
+          <History center={center} />
         ) : (
           <Overview center={center} />
         ))}

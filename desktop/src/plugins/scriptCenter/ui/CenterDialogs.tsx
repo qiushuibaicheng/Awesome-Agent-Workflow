@@ -431,7 +431,7 @@ function ClearHistoryDialog({ center }: { center: ScriptCenter }) {
       ) : (
         <>
           <p>
-            包括筛选结果以外的记录、运行输出和产物清单。脚本和磁盘上的文件会保留。此操作无法撤销。
+            包括筛选结果以外的记录及运行输出。脚本和磁盘上的文件会保留。此操作无法撤销。
           </p>
           {daily.length > 0 && (
             <Checkbox

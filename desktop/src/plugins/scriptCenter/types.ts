@@ -1,6 +1,6 @@
 import type { ScriptLanguage } from "../host/types.ts";
 
-export type Page = "overview" | "script" | "history" | "artifacts";
+export type Page = "overview" | "script" | "history";
 export type DetailTab = "params" | "source" | "history" | "versions";
 export type ItemKind = "script" | "folder";
 export interface Folder {
@@ -24,7 +24,6 @@ export interface RunProfile {
   readonly cwd: string;
   readonly timeoutSeconds: number;
   readonly stdin: string;
-  readonly outputs: readonly string[];
 }
 export interface Revision {
   readonly number: number;
@@ -75,7 +74,6 @@ export interface ScriptRun {
   readonly stdout: string;
   readonly stderr: string;
   readonly truncated: boolean;
-  readonly artifacts: readonly string[];
 }
 
 export interface DailyTotal {
@@ -88,7 +86,7 @@ export interface DailyTotal {
 }
 
 export type TileKey =
-  "trend" | "quick" | "recent" | "failures" | "artifacts" | `script:${string}`;
+  "trend" | "quick" | "recent" | "failures" | `script:${string}`;
 export interface Tile {
   readonly key: TileKey;
   /** 横向采用 48 个等分，纵坐标以逻辑像素表示。折叠保留展开高度。 */

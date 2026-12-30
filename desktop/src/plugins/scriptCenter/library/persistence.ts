@@ -1,4 +1,5 @@
 import type { HostStorage, ScriptStorageHost } from "../../host/types.ts";
+import type { LibraryScript, ScriptRun } from "../types.ts";
 import { describeUnknownError } from "../../../shared/errors.ts";
 import { asRecord } from "../../../shared/valueGuards.ts";
 import { emptyLibrary } from "./model.ts";
@@ -132,6 +133,35 @@ export async function readCenter(storage: ScriptStorageHost, owner: string) {
   return { revision, data, inline };
 }
 
+// 旧版 schema 1 在加载时要求这两个数组存在。仅写出空数组，兼容回退，不记录路径。
+function scriptRecord(script: LibraryScript) {
+  return {
+    ...script,
+    profiles: script.profiles.map((profile) => ({ ...profile, outputs: [] })),
+  };
+}
+function runRecord(run: ScriptRun) {
+  return { ...run, artifacts: [] };
+}
+export function serializeBackup({
+  library,
+  view,
+  runs,
+  daily,
+}: PersistentData) {
+  return JSON.stringify(
+    {
+      schema: 1,
+      library: { ...library, scripts: library.scripts.map(scriptRecord) },
+      view,
+      runs: runs.map(runRecord),
+      daily,
+    },
+    null,
+    2,
+  );
+}
+
 /** 索引记录顺序，源码单独存储。改名或输入草稿不重新序列化整个脚本库。 */
 export function diffRecords(
   before: PersistentData,
@@ -156,13 +186,13 @@ export function diffRecords(
       prior.delete(s.id);
       if (old === s) continue;
       if (!s.previous.length) {
-        changes[scriptKey(s.id)] = JSON.stringify(s);
+        changes[scriptKey(s.id)] = JSON.stringify(scriptRecord(s));
         if (old?.previous.length) changes[versionsKey(s.id)] = null;
         continue;
       }
       // 输入草稿和调整参数只传当前内容。保存新版本才在同一事务内换掉历史。
       changes[scriptKey(s.id)] = JSON.stringify({
-        ...s,
+        ...scriptRecord(s),
         previous: undefined,
         previousCount: s.previous.length,
       });
@@ -187,7 +217,7 @@ export function diffRecords(
   if (before.runs !== next.runs || before.daily !== next.daily)
     changes.history = JSON.stringify({
       schema: 1,
-      runs: next.runs,
+      runs: next.runs.map(runRecord),
       daily: next.daily,
     });
   return changes;

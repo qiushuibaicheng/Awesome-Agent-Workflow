@@ -189,11 +189,90 @@ export function constrainTile(changed: Tile): Tile {
     y: Math.max(0, Math.round(changed.y)),
   };
 }
-export function place(tiles: readonly Tile[], changed: Tile): readonly Tile[] {
+/** 仅消除横贯整幅画布的空行，卡片的列、宽高和同一区域内的错落关系不变。 */
+export function removeBlankRows(tiles: readonly Tile[]): readonly Tile[] {
+  const ordered = [...tiles].sort(order);
+  let bottom = 0;
+  let removed = 0;
+  for (let i = 0; i < ordered.length; i++) {
+    const tile = ordered[i]!;
+    removed += Math.max(0, tile.y - bottom);
+    bottom = Math.max(bottom, endOf(tile));
+    if (removed) ordered[i] = { ...tile, y: tile.y - removed };
+  }
+  return removed ? ordered : tiles;
+}
+
+// 重新打开方案时没有上次手势的起点。顶卡向下拖时，若下方是紧贴它的整排卡片，
+// 将能完整放进空位的区域原样上移。遇到原有空行或部分放不下的一排就停止。
+function fillTop(rest: Tile[], previous: Tile, next: Tile) {
+  const start = endOf(previous);
+  if (
+    next.y <= previous.y ||
+    next.width !== previous.width ||
+    next.height !== previous.height ||
+    next.folded !== previous.folded ||
+    rest[0]?.y !== start
+  )
+    return;
+  let shift = start - previous.y;
+  let bottom = start;
+  let count = 0;
+  for (let i = 0; i < rest.length; i++) {
+    const tile = rest[i]!;
+    if (tile.y > bottom) break;
+    bottom = Math.max(bottom, endOf(tile));
+    if (bottom - start > next.y) break;
+    if (i + 1 === rest.length || rest[i + 1]!.y >= bottom) {
+      // 仅当整排能放下时，按需压缩顶边距，避免差几像素就把整排挤到下方。
+      shift = Math.max(shift, bottom - next.y);
+      count = i + 1;
+    }
+  }
+  for (let i = 0; i < count; i++) {
+    const tile = rest[i]!;
+    rest[i] = { ...tile, y: tile.y - shift };
+  }
+}
+
+// 连续移动或缩放同一张卡时，其他卡片始终从第一次调整前的位置让位。
+// 增删、折叠或改变其他卡片尺寸后，旧起点不再适用。
+function canReuseBasis(
+  tiles: readonly Tile[],
+  basis: readonly Tile[],
+  moving: TileKey,
+) {
+  if (tiles.length !== basis.length) return false;
+  const originals = new Map(basis.map((t) => [t.key, t]));
+  return tiles.every((t) => {
+    const old = originals.get(t.key);
+    return (
+      old &&
+      (t.key === moving ||
+        (t.width === old.width &&
+          t.height === old.height &&
+          t.folded === old.folded))
+    );
+  });
+}
+
+export function place(
+  tiles: readonly Tile[],
+  changed: Tile,
+  basis?: readonly Tile[],
+): readonly Tile[] {
   const next = constrainTile(changed);
-  const previous = tiles.find((t) => t.key === changed.key);
-  if (previous && sameTile(previous, next)) return tiles;
-  const rest = tiles.filter((t) => t !== previous).sort(order);
+  const current = tiles.find((t) => t.key === changed.key);
+  if (current && sameTile(current, next)) return tiles;
+  const origin =
+    basis && basis !== tiles && canReuseBasis(tiles, basis, next.key)
+      ? basis
+      : tiles;
+  const previous =
+    origin === tiles ? current : origin.find((t) => t.key === next.key);
+  if (previous && sameTile(previous, next)) return origin;
+  const rest = origin.filter((t) => t !== previous).sort(order);
+  if (previous) fillTop(rest, previous, next);
   const hits = rest.filter((t) => collision(next, t));
   if (!hits.length) return [...rest, next].sort(order);
   const only = hits.length === 1 ? hits[0] : null;
@@ -214,8 +293,17 @@ export function place(tiles: readonly Tile[], changed: Tile): readonly Tile[] {
       return [...rest.filter((t) => t !== only), swap, next].sort(order);
   }
   const placed = [next];
-  for (const t of rest)
-    placed.push(placed.some((p) => collision(t, p)) ? fit(placed, t) : t);
+  // 待放卡片已按起始行排序，fit 只会在当前行或更低位置找空位。
+  // 扫过的区域无需再参与后续碰撞，避免长画布每帧反复扫描所有上方卡片。
+  const active = [next];
+  for (const t of rest) {
+    let count = 0;
+    for (const p of active) if (endOf(p) > t.y) active[count++] = p;
+    active.length = count;
+    const slot = active.some((p) => collision(t, p)) ? fit(active, t) : t;
+    active.push(slot);
+    placed.push(slot);
+  }
   return placed.sort(order);
 }
 export function arrange(tiles: readonly Tile[]): readonly Tile[] {

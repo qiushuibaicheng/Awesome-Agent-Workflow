@@ -6,6 +6,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import type { Tile, TileKey } from "../types.ts";
+import { createAlignment, type Guides, type GestureMode } from "./alignment.ts";
 import {
   cardGap,
   columns,
@@ -15,7 +16,7 @@ import {
   sameTile,
 } from "./layout.ts";
 
-type Mode = "move" | "size" | "left";
+export type Placement = { key: TileKey; basis: readonly Tile[] };
 interface Gesture {
   pointer: number;
   startX: number;
@@ -25,11 +26,15 @@ interface Gesture {
   scrollLeft: number;
   scrollTop: number;
   tile: Tile;
-  mode: Mode;
+  mode: GestureMode;
+  basis?: readonly Tile[];
+  align?: ReturnType<typeof createAlignment>;
+  guides?: Guides;
   tap?: () => void;
   origin: readonly Tile[];
   last: readonly Tile[];
   previewTile?: Tile;
+  previewWidth?: number;
   frame?: number;
   previousTime?: number;
 }
@@ -50,11 +55,15 @@ function distance(position: number, low: number, high: number, delta: number) {
 
 export function useCanvasGesture(
   editing: readonly Tile[] | null,
-  update: (tiles: readonly Tile[]) => void,
+  update: (tiles: readonly Tile[], key: TileKey) => void,
+  placement?: Placement,
 ) {
   const [temporary, setTemporary] = useState<{
     tiles: readonly Tile[];
     moving: TileKey;
+    source: Tile;
+    guides?: Guides;
+    width: number;
   } | null>(null);
   const board = useRef<HTMLDivElement>(null),
     viewport = useRef<HTMLDivElement>(null);
@@ -75,7 +84,7 @@ export function useCanvasGesture(
     (
       ev: ReactPointerEvent<HTMLElement>,
       tile: Tile,
-      mode: Mode,
+      mode: GestureMode,
       tap?: () => void,
     ) => {
       const scroll = viewport.current,
@@ -99,6 +108,7 @@ export function useCanvasGesture(
         clientX: ev.clientX,
         clientY: ev.clientY,
         origin: editing,
+        basis: placement?.key === tile.key ? placement.basis : undefined,
         tap,
         tile,
         mode,
@@ -107,7 +117,7 @@ export function useCanvasGesture(
         last: editing,
       };
     },
-    [editing],
+    [editing, placement],
   );
   function updatePreview(g: Gesture, scroll: HTMLDivElement, width: number) {
     if (width <= 0) return false;
@@ -120,14 +130,19 @@ export function useCanvasGesture(
       Math.round((g.clientY - g.startY + scroll.scrollTop - g.scrollTop) / 4) *
       4;
     const item = g.tile;
-    const next =
+    const raw =
       g.mode === "move"
         ? constrainTile({ ...item, x: item.x + dx, y: item.y + dy })
         : resize(item, g.mode, dx, dy);
+    g.align ??= createAlignment(g.origin, item, g.mode, g.basis);
+    const { next, guides } = g.align(raw, width);
     // 同一吸附位置无需重复碰撞检测和渲染，边缘滚动仍由 paint 逐帧推进。
-    if (g.previewTile && sameTile(g.previewTile, next)) return false;
+    const isSame = g.previewTile && sameTile(g.previewTile, next);
+    if (isSame && width === g.previewWidth) return false;
     g.previewTile = next;
-    g.last = place(g.origin, next);
+    g.previewWidth = width;
+    g.guides = guides;
+    if (!isSame) g.last = place(g.origin, next, g.basis);
     return true;
   }
   function paint(time: number) {
@@ -150,8 +165,15 @@ export function useCanvasGesture(
       before = scroll.scrollTop;
     if (dx) scroll.scrollLeft += dx;
     if (dy) scroll.scrollTop += dy;
-    if (updatePreview(g, scroll, panel.clientWidth))
-      setTemporary({ tiles: g.last, moving: g.tile.key });
+    const width = panel.clientWidth;
+    if (updatePreview(g, scroll, width))
+      setTemporary({
+        tiles: g.last,
+        moving: g.tile.key,
+        source: g.tile,
+        guides: g.guides,
+        width,
+      });
     if (scroll.scrollTop !== before || scroll.scrollLeft !== left) {
       g.previousTime = time;
       g.frame = requestAnimationFrame(paint);
@@ -188,9 +210,9 @@ export function useCanvasGesture(
       updatePreview(g, scroll, panel.clientWidth);
     }
     cancelGesture();
-    if (!commit) return;
+    if (!commit || editing !== g.origin) return;
     if (g.tap && !hasDragged) g.tap();
-    else update(g.last);
+    else update(g.last, g.tile.key);
   }
   return {
     board,

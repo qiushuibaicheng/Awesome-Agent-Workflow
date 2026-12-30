@@ -378,6 +378,10 @@ test.describe("script-center 本地脚本", () => {
     await profile.getByLabel("超时时间（秒）").fill("120");
     const cwd = "D:\\研发资料\\构建结果\\项目组 01";
     await profile.getByLabel("工作目录").fill(cwd);
+    await profile.locator("summary").filter({ hasText: "标准输入" }).click();
+    await expect(profile.getByLabel("产物路径")).toHaveCount(0);
+    const stdin = "每日检查\n订单模块";
+    await profile.getByRole("textbox", { name: "标准输入" }).fill(stdin);
     await button(profile, "添加参数").click();
     await profile.getByLabel("参数 1 显示名称").fill("项目名称");
     await profile.getByLabel("参数 1 选项名").fill("--project");
@@ -428,6 +432,12 @@ test.describe("script-center 本地脚本", () => {
     await expect(detail.getByText(python, { exact: true })).toBeVisible();
     await expect(project).toHaveValue("库存模块");
     await expect(flag).not.toBeChecked();
+    await button(detail, "配置参数").click();
+    await setup.locator("summary").filter({ hasText: "标准输入" }).click();
+    await expect(setup.getByRole("textbox", { name: "标准输入" })).toHaveValue(
+      stdin,
+    );
+    await button(setup, "取消").click();
     await fitsWindow(detail);
     expect(errors).toEqual([]);
   });

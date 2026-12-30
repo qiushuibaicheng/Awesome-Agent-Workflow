@@ -59,8 +59,6 @@ export function testHost(
       saveFile: () => Promise.resolve(null),
     },
     files: {
-      stat: (path) =>
-        Promise.resolve({ name: path, path, symlink: false, directory: false }),
       preview: () =>
         Promise.resolve({
           kind: "text",
@@ -68,7 +66,6 @@ export function testHost(
           mime: "text/plain",
           content: source.source,
         }),
-      openInFileManager: async () => {},
     },
     skills: { writeTextFile: async () => {} },
   };

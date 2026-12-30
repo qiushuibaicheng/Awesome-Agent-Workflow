@@ -20,18 +20,20 @@ const pixels = (n: number) => n + " px";
 export function TileDialog({
   tile,
   tiles,
+  basis,
   name,
   close,
   apply,
 }: {
   tile: Tile;
   tiles: readonly Tile[];
+  basis?: readonly Tile[];
   name: string;
   close: () => void;
   apply: (items: readonly Tile[]) => void;
 }) {
   const [position, setPosition] = useState(tile);
-  const preview = place(tiles, position);
+  const preview = place(tiles, position, basis);
   const bottom = Math.max(...tiles.map(endOf));
   const height = Math.max(bottom, ...preview.map(endOf));
   const fields = [

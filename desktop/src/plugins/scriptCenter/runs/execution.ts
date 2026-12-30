@@ -2,12 +2,8 @@ import { describeUnknownError } from "../../../shared/errors.ts";
 import {
   isAbsolutePath,
   isRemoteProjectPath,
-  joinPath,
-  normalizePath,
-  pathKey,
 } from "../../../shared/panelPaths.ts";
 import type {
-  DocumentFileHost,
   ScriptHost,
   ScriptInterpreter,
   ScriptOutput,
@@ -27,7 +23,6 @@ export interface Launch {
   readonly profile: RunProfile;
   readonly origin: ScriptRun["origin"];
   readonly request: ScriptRunRequest;
-  readonly outputs: readonly string[];
 }
 export function argumentsOf(fields: readonly ArgumentField[]): string[] {
   const args: string[] = [];
@@ -79,12 +74,11 @@ export function prepareLaunch(
   const interpreter = executableOf(script, candidates);
   if (!interpreter) throw new Error("请在脚本详情中选择解释器");
   const profile = selectedProfile(script);
-  const { cwd, outputs, args } = prepareProfile(profile, script.language);
+  const { cwd, args } = prepareProfile(profile, script.language);
   return {
     script,
     profile,
     origin,
-    outputs,
     request: {
       language: script.language,
       fileName: script.fileName,
@@ -109,32 +103,12 @@ export function prepareProfile(
     profile.timeoutSeconds > 1800
   )
     throw new Error("超时时间应为 1 至 1800 秒的整数");
-  if (profile.outputs.length > 20)
-    throw new Error("每个方案最多跟踪 20 个产物路径");
-  const outputs = profile.outputs.map((raw) => {
-    const path = raw.trim();
-    if (!path) throw new Error("请填写产物路径或移除空行");
-    if (!isAbsolutePath(path) && !cwd)
-      throw new Error("请为相对产物路径设置工作目录");
-    return normalizePath(
-      localPath("产物", isAbsolutePath(path) ? path : joinPath(cwd, path)),
-    );
-  });
   const args = argumentsOf(profile.fields);
   if (language === "batch" && args.some((arg) => /[\p{Cc}"%!&|<>^]/u.test(arg)))
     throw new Error("批处理参数含 cmd 特殊字符，请改用标准输入");
   if (new TextEncoder().encode(profile.stdin).length > 256 * 1024)
     throw new Error("标准输入超过 256 KiB");
-  return { cwd, outputs: distinctOutputs(outputs), args };
-}
-/** 按本机路径身份去重，保留方案中首个路径的大小写和顺序。 */
-export function distinctOutputs(paths: readonly string[]) {
-  const unique = new Map<string, string>();
-  for (const path of paths) {
-    const key = pathKey(path);
-    if (!unique.has(key)) unique.set(key, path);
-  }
-  return [...unique.values()];
+  return { cwd, args };
 }
 export const liveOutputLimit = 128 * 1024;
 export const maxHistory = 100;
@@ -146,39 +120,9 @@ export function appendOutput(previous: string, text: string) {
         .slice(0, liveOutputLimit)
         .replace(/[\uD800-\uDBFF]$/, "");
 }
-/** 只收录用户已经在方案里声明、结束后仍存在的本地文件。 */
-async function availableOutputs(
-  paths: readonly string[],
-  files: Pick<DocumentFileHost, "stat">,
-  signal: AbortSignal,
-) {
-  if (!paths.length || signal.aborted) return [];
-  // 进程已退出。慢磁盘不能拖住停止和退出，整批只等两秒，保留已核实的结果。
-  return new Promise<string[]>((resolve) => {
-    const found = new Set<string>();
-    const timer = setTimeout(finish, 2000);
-    let isDone = false;
-    function finish() {
-      if (isDone) return;
-      isDone = true;
-      clearTimeout(timer);
-      signal.removeEventListener("abort", finish);
-      resolve(paths.filter((path) => found.has(path)));
-    }
-    signal.addEventListener("abort", finish, { once: true });
-    void Promise.allSettled(
-      paths.map(async (path) => {
-        if (isDone) return;
-        const file = await files.stat(path);
-        if (!isDone && !file.directory) found.add(path);
-      }),
-    ).then(finish);
-  });
-}
 export async function execute(
   launch: Launch,
   runtime: ScriptHost,
-  files: Pick<DocumentFileHost, "stat">,
   signal: AbortSignal,
   onOutput: (event: ScriptOutput) => void,
 ): Promise<ScriptRun> {
@@ -222,10 +166,6 @@ export async function execute(
     stdout: result.stdout,
     stderr: result.stderr,
     truncated: result.truncated,
-    artifacts:
-      status === "success"
-        ? await availableOutputs(launch.outputs, files, signal)
-        : [],
   };
 }
 export function forHistory(run: ScriptRun): ScriptRun {

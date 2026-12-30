@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState, type CSSProperties } from "react";
 import { Listbox } from "../../../shared/ui/controls.tsx";
 import type { DailyTotal } from "../types.ts";
 import { timeline } from "../runs/statistics.ts";
@@ -65,51 +65,60 @@ function Graph({ series }: { series: Series }) {
         </div>
       ))}
       {sum.count > 0 ? (
-        <svg
-          className="sc-curve"
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          aria-hidden="true"
+        <div
+          key={last}
+          className="sc-plot"
+          style={{ "--sc-last": last } as CSSProperties}
         >
-          <defs>
-            <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor="currentColor" stopOpacity={0.24} />
-              <stop
-                offset="100%"
-                stopColor="currentColor"
-                stopOpacity={0.015}
+          <svg
+            className="sc-curve"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stopColor="currentColor" stopOpacity={0.24} />
+                <stop
+                  offset="100%"
+                  stopColor="currentColor"
+                  stopOpacity={0.015}
+                />
+              </linearGradient>
+            </defs>
+            <path
+              d={line + " L 100 100 L 0 100 Z"}
+              fill={`url(#${gradient})`}
+            />
+            <path
+              d={line}
+              vectorEffect="non-scaling-stroke"
+              strokeLinecap="round"
+              stroke="currentColor"
+              strokeWidth={2.25}
+              fill="none"
+            />
+          </svg>
+          {/* 等间隔的命中区以采样点为中心。悬停无需逐帧测量或更新 React 状态。 */}
+          {points.map(({ y, day: d }, i) => (
+            <div
+              key={d.key}
+              className="sc-day"
+              style={{ "--sc-index": i, "--sc-y": y + "%" } as CSSProperties}
+              data-hint={`${d.label} · 运行 ${d.count} 次，成功 ${d.succeeded}，失败 ${d.completed - d.succeeded}，停止 ${d.count - d.completed}`}
+            >
+              <i
+                data-latest={i === last || undefined}
+                data-sparse={days.length === 30 || undefined}
               />
-            </linearGradient>
-          </defs>
-          <path d={line + " L 100 100 L 0 100 Z"} fill={`url(#${gradient})`} />
-          <path
-            d={line}
-            vectorEffect="non-scaling-stroke"
-            stroke="currentColor"
-            strokeWidth={2.25}
-            fill="none"
-          />
-        </svg>
+            </div>
+          ))}
+        </div>
       ) : (
         <div className="sc-empty-graph">
           <span>这段时间还没有运行脚本</span>
         </div>
       )}
-      {sum.count > 0 &&
-        points.map(({ x, y, day: d }, i) => (
-          <div
-            key={d.key}
-            className="sc-day"
-            style={{ left: x + "%", width: 100 / last + "%" }}
-            data-hint={`${d.label} · 运行 ${d.count} 次，成功 ${d.succeeded}，失败 ${d.completed - d.succeeded}，停止 ${d.count - d.completed}`}
-          >
-            <i
-              data-latest={i === last || undefined}
-              data-sparse={days.length === 30 || undefined}
-              style={{ top: y + "%" }}
-            />
-          </div>
-        ))}
       {labels.map((i) => (
         <span
           className="sc-date"

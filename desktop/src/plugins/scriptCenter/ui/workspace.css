@@ -97,6 +97,7 @@
   grid-column: 1/-1;
 }
 .sc-card {
+  position: relative;
   container: script-card / inline-size;
   display: flex;
   flex-direction: column;
@@ -130,6 +131,72 @@
   min-width: 0;
   justify-content: flex-start;
   color: var(--color-ink);
+}
+.sc-light {
+  display: none;
+}
+.sc-pins > div {
+  transition: background-color 0.16s ease;
+}
+.sc-pins > div:is(:hover, :focus-within) {
+  background: color-mix(in srgb, var(--color-accent-ink) 5%, transparent);
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .sc-light {
+    display: block;
+    position: absolute;
+    z-index: 1;
+    pointer-events: none;
+    width: 22rem;
+    height: 22rem;
+    top: -11rem;
+    left: -11rem;
+    opacity: 0;
+    background: radial-gradient(
+      closest-side,
+      color-mix(in srgb, var(--color-accent-ink) 9%, transparent),
+      transparent
+    );
+    transition: opacity 0.23s ease-out;
+  }
+  .sc-card:hover > .sc-light {
+    opacity: 1;
+  }
+  .sc-overview:not(.sc-editing) .sc-card {
+    transition:
+      box-shadow 0.2s ease,
+      border-color 0.2s ease;
+  }
+  .sc-overview:not(.sc-editing) .sc-card:hover {
+    border-color: color-mix(
+      in srgb,
+      var(--color-accent-ink) 30%,
+      var(--color-line)
+    );
+    box-shadow: var(--shadow-elev-1);
+  }
+}
+@keyframes sc-appear {
+  from {
+    opacity: 0.65;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sc-default > .sc-card {
+    animation: sc-appear 0.23s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  .sc-default > .sc-card:nth-child(2) {
+    animation-delay: 35ms;
+  }
+  .sc-default > .sc-card:nth-child(3) {
+    animation-delay: 70ms;
+  }
+  .sc-tile:not(.sc-moving) .sc-tile-content:not([inert]) {
+    animation: sc-appear 0.17s ease-out;
+  }
 }
 .sc-script-summary {
   container: script-summary / size;
@@ -201,6 +268,26 @@
   transform: translateY(-50%);
   color: var(--color-ink-mute);
 }
+.sc-plot {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  overflow-clip-margin: 0.65rem;
+}
+/* 同时揭示线、渐变和采样点，画布改变宽高时无需重算曲线路径长度。 */
+@keyframes sc-trend-draw {
+  from {
+    clip-path: inset(-0.65rem 101% -0.65rem -0.65rem);
+  }
+  to {
+    clip-path: inset(-0.65rem);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sc-plot {
+    animation: sc-trend-draw 440ms cubic-bezier(0.2, 0.65, 0.35, 1);
+  }
+}
 .sc-curve {
   width: 100%;
   height: 100%;
@@ -221,12 +308,18 @@
 }
 .sc-day {
   position: absolute;
+  left: calc(var(--sc-index) * 100% / var(--sc-last));
+  width: calc(100% / var(--sc-last));
   transform: translateX(-50%);
   height: 100%;
+  cursor: crosshair;
 }
 .sc-day i {
   position: absolute;
   left: 50%;
+  top: var(--sc-y);
+  z-index: 1;
+  pointer-events: none;
   transform: translate(-50%, -50%);
   width: 0.5rem;
   height: 0.5rem;
@@ -234,8 +327,9 @@
   border-radius: var(--radius-pill);
   background: var(--color-base);
   transition:
-    opacity 0.15s,
-    box-shadow 0.15s;
+    opacity 120ms,
+    box-shadow 150ms,
+    transform 150ms;
 }
 .sc-day i[data-sparse] {
   opacity: 0;
@@ -244,15 +338,29 @@
 .sc-day:hover i {
   opacity: 1;
   background: currentColor;
-  outline: 0.3rem solid color-mix(in srgb, currentColor 17%, transparent);
+  box-shadow: 0 0 0 0.3rem color-mix(in srgb, currentColor 17%, transparent);
 }
-.sc-day:hover::before {
+.sc-day:hover i {
+  border-color: var(--color-base);
+  transform: translate(-50%, -50%) scale(1.35);
+}
+.sc-day:hover::before,
+.sc-day:hover::after {
   position: absolute;
   content: "";
+  pointer-events: none;
+  opacity: 0.48;
+}
+.sc-day:hover::before {
   left: 50%;
   height: 100%;
   border-left: 1px dashed currentColor;
-  opacity: 0.42;
+}
+.sc-day:hover::after {
+  top: var(--sc-y);
+  left: calc(50% - var(--sc-index) * 100%);
+  width: calc(var(--sc-last) * 100%);
+  border-top: 1px dashed currentColor;
 }
 .sc-empty-graph {
   position: absolute;
@@ -320,18 +428,18 @@
 }
 .sc-canvas {
   position: relative;
+  isolation: isolate;
+  overflow-anchor: none;
   flex-shrink: 0;
   width: 100%;
   min-width: 34rem;
 }
 .sc-canvas .sc-card {
   position: absolute;
-  transition:
-    left 0.21s,
-    top 0.21s,
-    width 0.21s,
-    height 0.21s;
   overflow: hidden;
+}
+.sc-editing .sc-canvas[data-previewing] .sc-tile:not(.sc-moving) {
+  transition: transform 0.16s cubic-bezier(0.2, 0.85, 0.25, 1);
 }
 .sc-tile-content {
   display: flex;
@@ -343,16 +451,71 @@
 .sc-editing .sc-canvas {
   background-image: radial-gradient(
     circle,
-    var(--color-line) 1px,
+    color-mix(in srgb, var(--color-accent-ink) 24%, transparent) 1px,
     transparent 1px
   );
-  background-size: 18px 18px;
+  background-size: calc((100% + 14px) / 48) 16px;
+  background-position: 0 8px;
 }
 .sc-canvas .sc-moving {
   transition: none;
   z-index: 2;
-  box-shadow: var(--shadow-floating);
+  box-shadow:
+    var(--shadow-floating),
+    0 0 0 2px color-mix(in srgb, var(--color-accent-ink) 16%, transparent);
   border-color: var(--color-accent-ink);
+}
+.sc-guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: clip;
+  color: var(--color-accent-ink);
+}
+.sc-origin {
+  position: absolute;
+  border: 1px dashed currentColor;
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.sc-guides i {
+  position: absolute;
+  display: block;
+  z-index: 3;
+  background: currentColor;
+}
+.sc-guides [data-guide-axis="vertical"] {
+  inset-block: 0;
+  width: 1px;
+}
+.sc-guides [data-guide-axis="horizontal"] {
+  inset-inline: 0;
+  height: 1px;
+}
+.sc-guides i::before,
+.sc-guides i::after {
+  content: "";
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  background: var(--color-base);
+  border: 1px solid currentColor;
+}
+.sc-guides [data-guide-axis="vertical"]::before {
+  top: 0;
+  left: -2px;
+}
+.sc-guides [data-guide-axis="vertical"]::after {
+  bottom: 0;
+  left: -2px;
+}
+.sc-guides [data-guide-axis="horizontal"]::before {
+  top: -2px;
+  left: 0;
+}
+.sc-guides [data-guide-axis="horizontal"]::after {
+  top: -2px;
+  right: 0;
 }
 .sc-editor-head {
   display: flex;
@@ -379,6 +542,11 @@
 }
 .sc-moving .sc-grip {
   cursor: grabbing;
+}
+.sc-moving .sc-editor-head {
+  background: var(--color-info-bg);
+  color: var(--color-info-ink);
+  border-bottom-color: var(--color-info-line);
 }
 .sc-editing .sc-card-head {
   display: none;
@@ -468,7 +636,9 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sc-canvas .sc-card,
+  .sc-overview:not(.sc-editing) .sc-tile,
+  .sc-editing .sc-canvas[data-previewing] .sc-tile:not(.sc-moving),
+  .sc-pins > div,
   .sc-day i {
     transition: none;
   }

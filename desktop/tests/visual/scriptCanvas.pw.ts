@@ -341,3 +341,88 @@ test("最小桌面窗口和三档字号下保持操作可见，长脚本名不�
   }
   expect(errors).toEqual([]);
 });
+
+test("通栏拖到顶部再拖回不会留下空白，参考线随手势消失，保存重载后仍可复原", async ({
+  page,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1020 });
+  const { errors } = await startScriptBrowser(page, baseURL);
+  await button(page, "编辑画布").click();
+  const before = await shape(page);
+  const board = page.locator("[data-script-canvas]");
+  const dragRecent = async (dy: number) => {
+    const { left, top } = await grab(
+      page,
+      page.locator('[data-drag-card="recent"]'),
+    );
+    await page.mouse.move(left, top + dy, { steps: 14 });
+    const x = page.locator('[data-guide-axis="vertical"]');
+    const y = page.locator('[data-guide-axis="horizontal"]');
+    await expect(x).toBeVisible();
+    await expect(y).toBeVisible();
+    const area = await box(board);
+    const card = await box(tile(page, "recent"));
+    expect(Math.abs((await box(x)).x - area.x - area.width / 2)).toBeLessThan(
+      1.5,
+    );
+    expect(Math.abs((await box(y)).y - card.y)).toBeLessThan(1.5);
+    await page.mouse.up();
+    await expect(page.locator("[data-guide-axis]")).toHaveCount(0);
+  };
+  await dragRecent(-352);
+  await dragRecent(344);
+  expect(await shape(page)).toEqual(before);
+  await button(page, "撤销布局调整").click();
+  await expect(tile(page, "recent")).toHaveCSS("top", "0px");
+  await button(page, "保存并应用").click();
+  await page.reload();
+  await enterScriptCenter(page);
+  await button(page, "编辑画布").click();
+  await dragRecent(348);
+  expect(await shape(page)).toEqual(before);
+  await button(page, "保存并应用").click();
+  await expect(tile(page, "trend")).toHaveCSS("top", "0px");
+  await page.reload();
+  await enterScriptCenter(page);
+  expect(await shape(page)).toEqual(before);
+  await expect(page.locator("[data-guide-axis]")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("缩放卡片底边对齐及清理整行空白可以撤销，减少动态效果时仍看得见对齐线", async ({
+  page,
+  baseURL,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1420, height: 1040 });
+  const { errors } = await startScriptBrowser(page, baseURL);
+  await button(page, "编辑画布").click();
+  const grip = page.locator('[data-resize-card="trend"]');
+  await drag(page, grip, 0, -56);
+  const { left, top } = await grab(page, grip);
+  await page.mouse.move(left, top + 52, { steps: 7 });
+  const guide = page.locator('[data-guide-axis="horizontal"]');
+  await expect(guide).toBeVisible();
+  const quick = await box(tile(page, "quick"));
+  expect(Math.abs((await box(guide)).y - quick.y - quick.height)).toBeLessThan(
+    2,
+  );
+  await page.mouse.up();
+  await expect(guide).toHaveCount(0);
+  await expect(tile(page, "trend")).toHaveCSS("height", "336px");
+  await drag(page, page.locator('[data-drag-card="recent"]'), 0, 112);
+  const gap = await shape(page);
+  await button(page, "布局").click();
+  await page.getByRole("menuitem", { name: "消除空行" }).click();
+  await expect(tile(page, "recent")).toHaveCSS("top", "352px");
+  await button(page, "撤销布局调整").click();
+  expect(await shape(page)).toEqual(gap);
+  await button(page, "重做布局调整").click();
+  await button(page, "保存并应用").click();
+  await expect(page.locator(".sc-card .sc-light").first()).toHaveCSS(
+    "display",
+    "none",
+  );
+  expect(errors).toEqual([]);
+});

@@ -13,7 +13,7 @@ import { scriptIcons } from "../ui/scriptIcons.ts";
 import type { ScriptCenter } from "../library/state.ts";
 import { selectedProfile } from "../library/model.ts";
 import type { LibraryScript, TileKey } from "../types.ts";
-import { ArtifactList, Records } from "../runs/History.tsx";
+import { Records } from "../runs/History.tsx";
 
 import { RunButton, RunStatus } from "../ui/common.tsx";
 import { formatTime, elapsed, runLabels } from "../runs/format.ts";
@@ -153,47 +153,30 @@ export function SummaryCard({
       </>
     );
   }
-  if (card === "recent" || card === "failures" || card === "artifacts") {
-    const files = card === "artifacts";
-    const rows = runs.filter((r) =>
-      files
-        ? r.artifacts.length > 0
-        : card === "recent" || r.status === "error" || r.status === "timeout",
-    );
+  if (card === "recent" || card === "failures") {
+    const rows =
+      card === "recent"
+        ? runs
+        : runs.filter((r) => r.status === "error" || r.status === "timeout");
     return (
       <>
         <div className="sc-card-head">
-          {files ? "最近产物" : card === "recent" ? "最近运行" : "失败记录"}
+          {card === "recent" ? "最近运行" : "失败记录"}
           <ActionButton
             tone="ghost"
             size="compact"
-            onClick={() =>
-              center.navigate({
-                type: "nav",
-                page: files ? "artifacts" : "history",
-              })
-            }
+            onClick={() => center.navigate({ type: "nav", page: "history" })}
           >
-            {files ? "全部产物" : "全部记录"}
+            全部记录
           </ActionButton>
         </div>
         <div className="min-h-0 overflow-auto px-3 pb-3">
-          {files ? (
-            <ArtifactList
-              files={rows
-                .flatMap((run) => run.artifacts.map((path) => ({ run, path })))
-                .slice(0, 12)}
-              center={center}
-              compact
-            />
-          ) : (
-            <Records
-              rows={rows.slice(0, 12)}
-              center={center}
-              compact
-              empty={card === "failures" ? "最近没有失败记录" : "暂无运行记录"}
-            />
-          )}
+          <Records
+            rows={rows.slice(0, 12)}
+            center={center}
+            compact
+            empty={card === "failures" ? "最近没有失败记录" : "暂无运行记录"}
+          />
         </div>
       </>
     );

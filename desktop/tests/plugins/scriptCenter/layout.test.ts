@@ -112,7 +112,7 @@ describe("概览和画布的边界", () => {
     const reset = { ...duplicate, layoutId: null };
     expect(currentTiles(reset)).toEqual(baseTiles());
     expect(reset.layouts).toHaveLength(2);
-    const third = storeLayout(reset, addTile(baseTiles(), "artifacts"));
+    const third = storeLayout(reset, addTile(baseTiles(), scriptKey("ci")));
     expect(third.layouts.at(-1)?.name).toBe("我的概览");
     expect(
       storeLayout({ ...third, layoutId: null }, baseTiles()).layouts.at(-1)
@@ -201,7 +201,6 @@ it("固定种子模拟 80 人各 150 次增减、跨区拖动、拉伸、折叠�
     "quick",
     "recent",
     "failures",
-    "artifacts",
     ...ids.map(scriptKey),
   ];
   for (let user = 0; user < 80; user++) {

@@ -25,7 +25,6 @@ import { ActionButton, StatusDot } from "../../../shared/ui/controls.tsx";
 import { FileDisplayIcon } from "../../../shared/ui/file-icons/fileDisplay.tsx";
 import { scriptIcons } from "../ui/scriptIcons.ts";
 import {
-  ArchiveIcon,
   BarChart3Icon,
   ChevronRightIcon,
   ClockIcon,
@@ -55,7 +54,6 @@ export type { ScriptSidebarProps, SidebarAction } from "./tree.ts";
 const pages = [
   { key: "overview", name: "概览", Icon: BarChart3Icon },
   { key: "history", name: "运行记录", Icon: ClockIcon },
-  { key: "artifacts", name: "运行产物", Icon: ArchiveIcon },
 ] as const;
 
 const navigationKeys = new Set([
@@ -530,7 +528,7 @@ export function ScriptSidebar(props: ScriptSidebarProps) {
         </div>
         {tree.isSearchOpen && (
           <div
-            className="shrink-0"
+            className="sc-search shrink-0"
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
               if (e.key === "Escape") {

@@ -71,6 +71,7 @@ it("初次使用在我的脚本下新建或导入，入口始终只有一棵树"
   const user = userEvent.setup();
   const { onAction } = setup({ folders: [], scripts: [] });
   expect(screen.queryByText("全部脚本")).toBeNull();
+  expect(screen.queryByText("运行产物")).toBeNull();
   expect(
     within(screen.getByRole("navigation", { name: "我的脚本" })).getByRole(
       "button",

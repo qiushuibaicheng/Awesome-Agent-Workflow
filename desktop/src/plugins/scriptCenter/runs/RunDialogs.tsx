@@ -308,21 +308,6 @@ export function Receipt({
       <div className="flex min-h-48 flex-col">
         <Output run={run} center={center} />
       </div>
-      {run.artifacts.map((path) => (
-        <ActionButton
-          key={path}
-          tone="ghost"
-          align="start"
-          data-hint={path}
-          onClick={() =>
-            void center.host.files
-              .openInFileManager(path, "reveal")
-              .catch(center.report)
-          }
-        >
-          {path}
-        </ActionButton>
-      ))}
     </Dialog>
   );
 }

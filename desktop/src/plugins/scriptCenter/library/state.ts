@@ -40,6 +40,7 @@ import {
   createWriter,
   readCenter,
   previewStorage,
+  serializeBackup,
   type SaveProblem,
 } from "./persistence.ts";
 
@@ -103,10 +104,7 @@ export interface CenterState extends PersistentData {
 }
 type Ports = Pick<HostService, "scripts" | "dialogs" | "isNative"> & {
   readonly storage: Pick<HostService["storage"], "getItem" | "setItem">;
-  readonly files: Pick<
-    HostService["files"],
-    "preview" | "textWindow" | "stat" | "openInFileManager"
-  >;
+  readonly files: Pick<HostService["files"], "preview" | "textWindow">;
   readonly skills: Pick<HostService["skills"], "writeTextFile">;
 };
 export function createCenter(
@@ -358,10 +356,9 @@ export function createCenter(
     return true;
   }
   function backup() {
-    const { library, view, runs, daily } = state();
     return exportFile(
       "AAW-脚本中心-" + Date.now() + ".json",
-      JSON.stringify({ schema: 1, library, view, runs, daily }, null, 2),
+      serializeBackup(state()),
       "json",
     );
   }
@@ -676,7 +673,7 @@ export function createCenter(
         isStopping: false,
       },
     });
-    flight = execute(launch, runtime, host.files, current.signal, (event) => {
+    flight = execute(launch, runtime, current.signal, (event) => {
       if (controller !== current || disposed) return;
       const before = output.getState()[event.stream];
       const after = appendOutput(before, event.text);

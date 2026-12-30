@@ -2,7 +2,8 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { TileDialog } from "./TileDialog.tsx";
 import { scriptTitles } from "./titles.ts";
-import { useCanvasGesture } from "./useCanvasGesture.ts";
+import { useCardLight } from "./useCardLight.ts";
+import { useCanvasGesture, type Placement } from "./useCanvasGesture.ts";
 import { ActionButton } from "../../../shared/ui/controls.tsx";
 import { PageHeader } from "../../../shared/ui/PageHeader.tsx";
 import { IconButton } from "../../../shared/ui/IconButton.tsx";
@@ -34,11 +35,13 @@ import {
   addTile,
   sameLayout,
   baseTiles,
+  cardGap,
   columns,
   tileBounds,
   currentTiles,
   endOf,
   place,
+  removeBlankRows,
   scriptKey,
   split,
   storeLayout,
@@ -50,12 +53,12 @@ const standard = [
   ["quick", "常用脚本"],
   ["recent", "最近运行"],
   ["failures", "失败记录"],
-  ["artifacts", "最近产物"],
 ] as const;
 const separator = { type: "separator" } as const;
 type EditDialog =
   | { kind: "new" | "manage" }
   | { kind: "rename" | "remove" | "copy"; layout: Layout };
+type EditStep = { tiles: readonly Tile[]; placement?: Placement };
 type CanvasProps = {
   center: ScriptCenter;
   content: (
@@ -233,16 +236,28 @@ export function Canvas({ center, content }: CanvasProps) {
     null,
   );
   const [expanded, setExpanded] = useState<TileKey | null>(null);
-  const [undo, setUndo] = useState<(readonly Tile[])[]>([]),
-    [redo, setRedo] = useState<(readonly Tile[])[]>([]);
+  const [undo, setUndo] = useState<EditStep[]>([]),
+    [redo, setRedo] = useState<EditStep[]>([]);
+  const [lastStep, remember] = useState<EditStep>();
+  const placement =
+    lastStep?.tiles === editing ? lastStep.placement : undefined;
   const update = useCallback(
-    (next: readonly Tile[]) => {
+    (next: readonly Tile[], key?: TileKey) => {
       if (!editing || sameLayout(next, editing)) return;
-      setUndo((before) => [...before.slice(-39), editing]);
+      setUndo((before) => [
+        ...before.slice(-39),
+        { tiles: editing, placement },
+      ]);
       setRedo([]);
+      remember({
+        tiles: next,
+        placement: key
+          ? { key, basis: placement?.key === key ? placement.basis : editing }
+          : undefined,
+      });
       center.setEditing(next);
     },
-    [center, editing],
+    [center, editing, placement],
   );
   const {
     board,
@@ -252,7 +267,8 @@ export function Canvas({ center, content }: CanvasProps) {
     beginGesture,
     moveGesture,
     endGesture,
-  } = useCanvasGesture(editing, update);
+  } = useCanvasGesture(editing, update, placement);
+  useCardLight(viewport, !!editing);
   const { menu, open, dismiss } = useMenuController();
   const active = view.layouts.find((p) => p.id === view.layoutId);
   const saved = useMemo(() => currentTiles(view), [view]),
@@ -280,6 +296,8 @@ export function Canvas({ center, content }: CanvasProps) {
   }, [scripts, draft]);
   function finish() {
     cancelGesture();
+    setUndo([]);
+    setRedo([]);
     setAdjust(null);
     setExpanded(null);
     center.setEditing(null);
@@ -294,9 +312,11 @@ export function Canvas({ center, content }: CanvasProps) {
   function rewind(backward: boolean) {
     const next = (backward ? undo : redo).at(-1);
     if (!next) return;
-    setUndo(backward ? undo.slice(0, -1) : [...undo, draft]);
-    setRedo(backward ? [...redo, draft] : redo.slice(0, -1));
-    center.setEditing(next);
+    const current = { tiles: draft, placement };
+    setUndo(backward ? undo.slice(0, -1) : [...undo, current]);
+    setRedo(backward ? [...redo, current] : redo.slice(0, -1));
+    remember(next);
+    center.setEditing(next.tiles);
   }
   function apply() {
     if (!draft.length) return;
@@ -376,6 +396,7 @@ export function Canvas({ center, content }: CanvasProps) {
     open("cards", "添加卡片", entries, { trigger });
   }
   function toolsMenu(trigger: HTMLElement) {
+    const compact = removeBlankRows(draft);
     open(
       "layout",
       "画布布局",
@@ -384,6 +405,15 @@ export function Canvas({ center, content }: CanvasProps) {
           id: "arrange",
           label: "自动排列",
           onSelect: () => update(arrange(draft)),
+        },
+        {
+          id: "compact",
+          label: "消除空行",
+          disabled: compact === draft,
+          onSelect: () => {
+            update(compact);
+            viewport.current?.scrollTo(0, 0);
+          },
         },
         {
           id: "split",
@@ -422,7 +452,6 @@ export function Canvas({ center, content }: CanvasProps) {
       result.set(
         card,
         <>
-          {" "}
           {editing ? (
             <div className="sc-editor-head">
               <div
@@ -560,7 +589,23 @@ export function Canvas({ center, content }: CanvasProps) {
     center,
     content,
   ]);
-  const shown = temporary?.tiles ?? tiles;
+  // 预览期间保持原来的 DOM 顺序，位移只动合成层。松手后才写入实际的排版位置。
+  const preview = temporary && new Map(temporary.tiles.map((t) => [t.key, t]));
+  const guides = temporary?.guides;
+  const boardHeight = useMemo(
+    () => Math.max(100, ...tiles.map(endOf)),
+    [tiles],
+  );
+  function bounds(tile: Tile) {
+    const target = preview?.get(tile.key);
+    if (!target || !temporary || target === tile) return tileBounds(tile);
+    const dx = ((target.x - tile.x) * (temporary.width + cardGap)) / columns;
+    const dy = target.y - tile.y;
+    return {
+      ...tileBounds({ ...target, x: tile.x, y: tile.y }),
+      transform: `translate3d(${dx}px,${dy}px,0)`,
+    };
+  }
   return (
     <div
       className={`sc-work sc-overview ${editing ? "sc-editing" : ""}`}
@@ -657,6 +702,7 @@ export function Canvas({ center, content }: CanvasProps) {
         <div className="sc-default">
           {baseTiles().map((t) => (
             <section key={t.key} className="sc-card">
+              <i className="sc-light" aria-hidden="true" />
               {content(t.key, titles, quick)}
             </section>
           ))}
@@ -666,27 +712,55 @@ export function Canvas({ center, content }: CanvasProps) {
           ref={board}
           className="sc-canvas"
           data-script-canvas=""
-          style={{ height: Math.max(100, ...shown.map(endOf)) }}
+          data-previewing={temporary ? "" : undefined}
+          style={{
+            height: temporary
+              ? Math.max(boardHeight, ...temporary.tiles.map(endOf))
+              : boardHeight,
+          }}
           onPointerMove={moveGesture}
           onPointerUp={(ev) => endGesture(ev, true)}
           onPointerCancel={(ev) => endGesture(ev, false)}
           onLostPointerCapture={(ev) => endGesture(ev, false)}
         >
-          {!shown.length && (
+          {!tiles.length && (
             <p className="p-5 text-center text-ink-mute">
               通过「添加卡片」选择要显示的内容。
             </p>
           )}
-          {shown.map((tile) => (
+          {tiles.map((tile) => (
             <section
               data-script-tile={tile.key}
               key={tile.key}
               className={`sc-card sc-tile ${temporary?.moving === tile.key ? "sc-moving" : ""}`}
-              style={tileBounds(tile)}
+              style={bounds(tile)}
             >
+              {!editing && <i className="sc-light" aria-hidden="true" />}
               {bodies.get(tile.key)}
             </section>
           ))}
+          {temporary && (
+            <div className="sc-guides" aria-hidden="true">
+              <span
+                className="sc-origin"
+                style={tileBounds(temporary.source)}
+              />
+              {guides?.vertical !== undefined && (
+                <i
+                  data-guide-axis="vertical"
+                  style={{
+                    left: Math.min(guides.vertical, temporary.width - 1),
+                  }}
+                />
+              )}
+              {guides?.horizontal !== undefined && (
+                <i
+                  data-guide-axis="horizontal"
+                  style={{ top: guides.horizontal }}
+                />
+              )}
+            </div>
+          )}
         </div>
       )}
       {menu && (
@@ -714,10 +788,13 @@ export function Canvas({ center, content }: CanvasProps) {
         <TileDialog
           tile={adjust.tile}
           tiles={draft}
+          basis={
+            placement?.key === adjust.tile.key ? placement.basis : undefined
+          }
           name={adjust.name}
           close={() => setAdjust(null)}
           apply={(next) => {
-            update(next);
+            update(next, adjust.tile.key);
             setAdjust(null);
             reveal(adjust.tile.key);
           }}

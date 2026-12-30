@@ -68,7 +68,6 @@ export function newProfile(): RunProfile {
     cwd: "",
     timeoutSeconds: 60,
     stdin: "",
-    outputs: [],
   };
 }
 export function selectedProfile(s: LibraryScript): RunProfile {

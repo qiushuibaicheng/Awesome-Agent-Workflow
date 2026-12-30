@@ -1,4 +1,5 @@
 import { countRun } from "../runs/statistics.ts";
+import { baseTiles, removeBlankRows } from "../overview/layout.ts";
 
 import { asRecord } from "../../../shared/valueGuards.ts";
 import type {
@@ -41,7 +42,6 @@ function validProfile(p: RunProfile) {
     cleanName(p.name) === p.name &&
     text(p.cwd) &&
     text(p.stdin) &&
-    list(p.outputs) &&
     integer(p.timeoutSeconds) &&
     p.timeoutSeconds >= 1 &&
     p.timeoutSeconds <= 1800 &&
@@ -151,12 +151,37 @@ export function validateLibrary(
   )
     throw new Error("脚本库格式不完整或版本不兼容");
   checkLocations(data, depthLimit);
-  return data;
+  // 旧版参数方案可能包含手填文件路径。仅读取时不改写磁盘，下次编辑或导出不再携带它们。
+  const hasOutputs = (profile: RunProfile) => "outputs" in profile;
+  const legacy = (script: LibraryScript) => script.profiles.some(hasOutputs);
+  if (!data.scripts.some(legacy)) return data;
+  return {
+    ...data,
+    scripts: data.scripts.map((script) =>
+      legacy(script)
+        ? {
+            ...script,
+            profiles: script.profiles.map((p) => withoutField(p, "outputs")),
+          }
+        : script,
+    ),
+  };
 }
+function withoutField<T extends object>(
+  value: T,
+  key: "outputs" | "artifacts",
+): T {
+  if (!(key in value)) return value;
+  const current = { ...value };
+  Reflect.deleteProperty(current, key);
+  return current;
+}
+const isRetired = ({ key }: { key: string }) => key === "artifacts";
 function validTile(t: Tile) {
   return (
     text(t.key) &&
-    (["trend", "quick", "recent", "failures", "artifacts"].includes(t.key) ||
+    (isRetired(t) ||
+      ["trend", "quick", "recent", "failures"].includes(t.key) ||
       (t.key.startsWith("script:") && id(t.key.slice(7)))) &&
     integer(t.x) &&
     integer(t.y) &&
@@ -195,7 +220,17 @@ export function parseView(raw: string | null): LibraryView {
       !data.layouts.some((p) => p.id === data.layoutId))
   )
     throw new Error("概览方案格式不完整或版本不兼容");
-  return data;
+  return {
+    ...data,
+    layouts: data.layouts.map((layout) => {
+      if (!layout.tiles.some(isRetired)) return layout;
+      const tiles = layout.tiles.filter((tile) => !isRetired(tile));
+      return {
+        ...layout,
+        tiles: tiles.length ? removeBlankRows(tiles) : baseTiles(),
+      };
+    }),
+  };
 }
 export function parseRuns(
   raw: string | null,
@@ -225,12 +260,13 @@ export function parseRuns(
         integer(run.exitCode) &&
         text(run.stdout) &&
         text(run.stderr) &&
-        typeof run.truncated === "boolean" &&
-        list(run.artifacts),
+        typeof run.truncated === "boolean",
     )
   )
     throw new Error("运行记录格式不完整或版本不兼容");
-  const runs = data.runs as ScriptRun[];
+  const runs = (data.runs as ScriptRun[]).map((run) =>
+    withoutField(run, "artifacts"),
+  );
   if (data.daily === undefined)
     return {
       runs,
