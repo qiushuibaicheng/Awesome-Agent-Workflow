@@ -119,6 +119,10 @@ type ChannelSessionOptions = SessionCallbacks & {
   readonly reviewChildren?: readonly string[];
   readonly expectedParentId?: string;
   readonly diagnosticScope?: string;
+  /** 此会话的收发正文不得进入协议原文诊断。 */
+  readonly isDiagnosticPrivate?: boolean;
+  /** 对只接收文字的插件请求，禁止把用户文字自动解释成提供方命令。 */
+  readonly isTextOnly?: boolean;
   readonly processConfigRevision?: () => number;
   readonly background?: boolean;
   readonly project?: { readonly id: string; readonly path: string };

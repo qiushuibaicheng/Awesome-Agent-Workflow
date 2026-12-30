@@ -34,6 +34,7 @@ import {
 } from "./markdownFind.ts";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
+import { editorTheme } from "../../../shared/ui/codeMirror.ts";
 import { isRemoteProjectPath, pathKey } from "../../../shared/panelPaths.ts";
 import { useStore } from "zustand";
 import type { DocumentEditor } from "../types.ts";
@@ -105,117 +106,13 @@ const lineNumbers = ViewPlugin.fromClass(
   },
   { decorations: (plugin) => plugin.decorations },
 );
-const editorTheme = EditorView.theme({
-  "&": {
-    height: "100%",
-    color: "var(--color-ink)",
-    backgroundColor: "var(--color-base)",
-    fontSize: "var(--text-ui-base)",
-  },
-  "&.cm-focused": { outline: "none" },
-  ".cm-scroller": {
-    overflow: "auto",
-    fontFamily: "var(--font-mono)",
-    lineHeight: "1.75",
-  },
-  ".cm-content": { caretColor: "var(--color-ink)", padding: "8px 0" },
-  ".cm-line": { padding: "0 12px" },
-  ".cm-gutters": {
-    backgroundColor: "var(--color-base)",
-    color: "var(--color-ink-subtlest)",
-    borderRight: "none",
-  },
-  ".cm-lineNumbers .cm-gutterElement": {
-    minWidth: "3ch",
-    padding: "0 8px 0 12px",
-    fontSize: "var(--text-ui-sm)",
-    lineHeight: "calc(var(--text-ui-base) * 1.75)",
-    fontVariantNumeric: "tabular-nums",
-  },
-  ".cm-foldGutter": { width: "max(20px, calc(var(--ui-icon-unit) * 20))" },
-  ".cm-foldGutter .cm-gutterElement": { textAlign: "center" },
-  // Opacity keeps the fold target and its width stable while the pointer moves.
-  ".cm-foldGutter span[data-hint]": {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: "max(16px, calc(var(--ui-icon-unit) * 16))",
-    height: "max(16px, calc(var(--ui-icon-unit) * 16))",
-    padding: "0",
-    borderRadius: "var(--radius-control)",
-    verticalAlign: "middle",
-    fontSize: "0",
-    color: "var(--color-ink-subtle)",
-    opacity: "0",
-  },
-  ".cm-foldGutter span[data-hint]::before": {
-    content: '""',
-    width: "calc(var(--ui-icon-unit) * 4)",
-    height: "calc(var(--ui-icon-unit) * 4)",
-    borderRight: "1.5px solid currentColor",
-    borderBottom: "1.5px solid currentColor",
-    transform: "translateY(-1px) rotate(45deg)",
-  },
-  '.cm-gutters:hover .cm-foldGutter span[data-hint], .cm-foldGutter span[data-hint="展开此处"]':
-    { opacity: "1" },
-  '.cm-foldGutter span[data-hint="展开此处"]::before': {
-    transform: "translateX(-1px) rotate(-45deg)",
-  },
-  ".cm-foldGutter span[data-hint]:hover": {
-    color: "var(--color-ink)",
-    backgroundColor: "var(--color-selected)",
-  },
-  "@media (hover: none)": {
-    ".cm-foldGutter span[data-hint]": { opacity: "1" },
-  },
-  ".cm-cursor": { borderLeftColor: "var(--color-ink)" },
-  // CodeMirror draws selection rectangles behind the text and line decorations.
-  // An opaque active line masks the selection in the light theme.
-  ".cm-activeLine": {
-    backgroundColor: "color-mix(in srgb, var(--color-ink) 6%, transparent)",
-  },
-  ".cm-activeLineGutter": {
-    backgroundColor: "transparent",
-    color: "var(--color-ink)",
-    fontWeight: "500",
-  },
-  ".cm-selectionBackground": {
-    backgroundColor: "color-mix(in srgb, var(--color-accent-ink) 25%, var(--color-base))",
-  },
-  // Match the focused drawSelection layer, including its built-in light theme.
-  "&.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": {
-    backgroundColor: "color-mix(in srgb, var(--color-accent-ink) 30%, var(--color-base))",
-  },
-  ".cm-selectionMatch": {
-    backgroundColor: "color-mix(in srgb, var(--color-ok-ink) 12%, transparent)",
-  },
-  ".cm-searchMatch.cm-searchMatch-selected": {
-    backgroundColor: "transparent",
-    outline: "1px solid var(--color-accent-ink)",
-    outlineOffset: "-1px",
-  },
-  ".cm-panels": {
-    color: "var(--color-ink)",
-    backgroundColor: "var(--color-surface)",
-    borderColor: "var(--color-line)",
-  },
+const markdownFindTheme = EditorView.theme({
   // CM derives the drag auto-scroll boundary from the top of the panel.
   // Keep its rect at the viewport bottom even when the find UI is external.
   ".cm-panels:has(> .aaw-markdown-find-anchor:only-child)": {
     height: "0",
     border: "0",
     overflow: "hidden",
-  },
-  ".cm-textfield": {
-    color: "var(--color-ink)",
-    backgroundColor: "var(--color-base)",
-    borderColor: "var(--color-line)",
-  },
-  ".cm-button": {
-    color: "var(--color-ink)",
-    backgroundImage: "none",
-    backgroundColor: "var(--color-raised)",
-    borderColor: "var(--color-line)",
   },
 });
 const highlight = syntaxHighlighting(
@@ -351,6 +248,7 @@ export function MarkdownSourceEditor({
           }),
           isSource ? [] : [markdown(), highlight],
           editorTheme,
+          markdownFindTheme,
           lineNumbers,
           wrapping.of(modes.current.wrappingMode),
           EditorView.contentAttributes.of({

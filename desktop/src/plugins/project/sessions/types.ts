@@ -58,6 +58,8 @@ export interface PluginSessionOptions {
    * 用完后由调用方通过 closePluginSession 释放 runtime 与连接池租约。
    */
   readonly ephemeral?: boolean;
+  /** 新建临时纯文本会话时传入。不写本地消息快照。拒绝授权、提问和表单后通知发起方。 */
+  readonly onRefused?: () => void;
 }
 
 /** 插件从一个会话分出新会话的选项：不切换前台，Agent 沿用原会话的。 */

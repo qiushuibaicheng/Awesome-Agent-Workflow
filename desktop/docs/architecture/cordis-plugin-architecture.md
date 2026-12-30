@@ -31,7 +31,7 @@ project、optimization → agentRuntime ← acpRuntime → acpConnection → hos
 
 ## 2. 插件与目录
 
-生产目录包含 32 个插件。
+生产目录包含 34 个插件。
 
 ```text
 src/
@@ -72,6 +72,8 @@ src/
     voiceInput/
     visual/
     festival/
+    wrapped/
+    scriptCenter/             # 脚本库、画布、执行与脚本助手
     workbench/
   shared/                     # 通用工具、展示组件、无状态日志接口
 ```

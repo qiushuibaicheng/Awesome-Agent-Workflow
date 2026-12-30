@@ -61,6 +61,9 @@ export class AcpConnection implements AcpConnectionPort {
   private readonly scheduler: RequestScheduler;
   private readonly channels = new Set<Channel>();
   private readonly routes = new Map<string, Channel>();
+  // 通道释放后仍可能收到尾帧。只记会话 ID，直到对端重新分配 ID 或连接销毁。
+  private readonly privateSessionIds = new Set<string>();
+  private creatingPrivate = 0;
   private readonly early: Array<[string, Readonly<Record<string, unknown>>]> =
     [];
   private initializing?: Promise<unknown>;
@@ -195,6 +198,11 @@ export class AcpConnection implements AcpConnectionPort {
     };
     this.rpc = new JsonRpcConnection(transport, {
       ...diagnostics,
+      // session/new 的通知可能先于返回的 ID 到达。归属未明时不记录原文，
+      // 同一连接上已绑定的普通会话照常采集。
+      isPrivateSession: (id) =>
+        this.privateSessionIds.has(id) ||
+        (this.creatingPrivate > 0 && !this.routes.has(id)),
       onFailure: failure,
       onExit: () => failure("ACP connection exited"),
     });
@@ -276,6 +284,8 @@ export class AcpConnection implements AcpConnectionPort {
       if (c.id && c.id !== id)
         throw new Error("A shared session cannot change identity");
       c.id = id;
+      if (options.isDiagnosticPrivate) this.privateSessionIds.add(id);
+      else this.privateSessionIds.delete(id);
       this.routes.set(id, c);
     };
     const diagnosticScope = options.diagnosticScope ?? this.rpc.id;
@@ -313,6 +323,7 @@ export class AcpConnection implements AcpConnectionPort {
         if (isCreation) {
           if (c.id) throw new Error("Session is already created");
           this.creating++;
+          if (options.isDiagnosticPrivate) this.creatingPrivate++;
           if (isFork) this.creatingForks++;
           if (isModelProbe) this.creatingModelProbes++;
         }
@@ -332,6 +343,7 @@ export class AcpConnection implements AcpConnectionPort {
         try {
           const result = await this.rpc.request(method, params, {
             owner: c,
+            isDiagnosticPrivate: options.isDiagnosticPrivate,
             verifyDispatch: requestOptions?.verifyDispatch,
             beforeDispatch: requestOptions?.verifyDispatch ? () => {
               if (c.closed || c.closing || c.controller.signal.aborted || c.id !== promptSession)
@@ -361,12 +373,14 @@ export class AcpConnection implements AcpConnectionPort {
             );
           if (c.closed && (isCreation || method === "session/load")) {
             const id = isCreation ? newId : c.id;
-            if (typeof id === "string" && !this.routes.has(id))
+            if (typeof id === "string" && !this.routes.has(id)) {
+              if (options.isDiagnosticPrivate) this.privateSessionIds.add(id);
               await this.rpc.request(
                 "session/close",
                 { sessionId: id },
-                { timeoutMs: 15000 },
+                { timeoutMs: 15000, isDiagnosticPrivate: options.isDiagnosticPrivate },
               );
+            }
             throw new Error("Session closed while loading");
           }
           if (newId) {
@@ -441,6 +455,7 @@ export class AcpConnection implements AcpConnectionPort {
             }
           }
           if (isCreation) {
+            if (options.isDiagnosticPrivate) this.creatingPrivate--;
             if (isFork) this.creatingForks--;
             if (isModelProbe) this.creatingModelProbes--;
             if (--this.creating === 0) this.early.length = 0;
@@ -504,9 +519,12 @@ export class AcpConnection implements AcpConnectionPort {
     const port: AcpSessionConnection = {
       diagnosticScope,
       request,
-      notify: (...args) => {
+      notify: (method, params, notice) => {
         if (c.closed || c.closing) throw new Error("Session is closed");
-        return this.rpc.notify(...args);
+        return this.rpc.notify(method, params, {
+          ...notice,
+          isDiagnosticPrivate: options.isDiagnosticPrivate,
+        });
       },
       requestScope: (id) => {
         const scope = this.rpc.requestScope(id);
@@ -546,6 +564,7 @@ export class AcpConnection implements AcpConnectionPort {
     this.scheduler.close();
     const exit = await this.transport.close();
     await this.transport.dispose?.();
+    this.privateSessionIds.clear();
     this.onDisposed();
     return exit;
   }
@@ -554,6 +573,7 @@ export class AcpConnection implements AcpConnectionPort {
     this.scheduler.close();
     const exit = await this.transport.kill();
     await this.transport.dispose?.();
+    this.privateSessionIds.clear();
     this.onDisposed();
     return exit;
   }

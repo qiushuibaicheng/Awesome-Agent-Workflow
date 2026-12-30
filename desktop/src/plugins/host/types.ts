@@ -61,6 +61,16 @@ export type {
   ProcessRunner,
 } from "./process/runnerTypes.ts";
 
+export type {
+  ScriptHost,
+  ScriptInterpreter,
+  ScriptLanguage,
+  ScriptOutput,
+  ScriptRunRequest,
+  ScriptRunResult,
+  ScriptStorageHost,
+} from "./process/scriptTypes.ts";
+
 export type { SsoFetchWire, SsoLoginPollWire } from "./adapters/ssoTypes.ts";
 
 export type {

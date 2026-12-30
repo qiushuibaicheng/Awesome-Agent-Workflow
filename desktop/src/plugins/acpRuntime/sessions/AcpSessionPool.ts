@@ -43,6 +43,7 @@ export class AcpSessionPool {
     const lease = await this.connections.acquireChannel({
       background: options.background,
       diagnosticScope: options.diagnosticScope,
+      isDiagnosticPrivate: options.isDiagnosticPrivate,
       elicitation: !!options.onElicitation,
       project: options.project,
       requestTimeoutMs: options.requestTimeoutMs,
@@ -105,6 +106,7 @@ export class AcpSessionPool {
           const channelOptions: AcpChannelOptions = {
             background: this.promoted.has(session) ? false : options.background,
             diagnosticScope: options.diagnosticScope,
+            isDiagnosticPrivate: options.isDiagnosticPrivate,
             elicitation: !!options.onElicitation,
             project: options.project,
             requestTimeoutMs: options.requestTimeoutMs,

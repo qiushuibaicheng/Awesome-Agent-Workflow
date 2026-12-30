@@ -52,6 +52,8 @@ export interface JsonRpcConnectionOptions {
   readonly logger?: Logger;
   readonly recordRaw?: AcpRawWriter;
   readonly diagnosticPrivacy?: AcpDiagnosticPrivacy;
+  /** 原文采集早于通知路由，由通道所有者判定会话归属。 */
+  readonly isPrivateSession?: (id: string) => boolean;
 }
 
 interface PendingRequest {
@@ -59,6 +61,7 @@ interface PendingRequest {
   readonly method: string;
   readonly sessionId?: string;
   readonly sensitive: boolean;
+  readonly isDiagnosticPrivate: boolean;
   timer: ReturnType<typeof setTimeout> | undefined;
   readonly timeoutMs: number | null;
   inputWaits: number;
@@ -100,8 +103,10 @@ export class JsonRpcConnection implements AcpSessionConnection {
   private readonly logger: Logger | undefined;
   private readonly recordRaw: AcpRawWriter | undefined;
   private readonly diagnosticPrivacy: AcpDiagnosticPrivacy | undefined;
+  private readonly isPrivateSession: JsonRpcConnectionOptions["isPrivateSession"];
   private closed = false;
-  private sentMcpConfiguration = false;
+  private hasSensitiveRequests = false;
+  private hasPrivateTraffic = false;
   private readonly onFailure: ((reason: string) => void) | undefined;
   private transportExit: TransportExit | null = null;
 
@@ -116,6 +121,7 @@ export class JsonRpcConnection implements AcpSessionConnection {
     this.onFailure = options.onFailure;
     this.recordRaw = options.recordRaw;
     this.diagnosticPrivacy = options.diagnosticPrivacy;
+    this.isPrivateSession = options.isPrivateSession;
     this.requestTimeoutMs =
       options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.logger = (options.logger ?? createLogger("acp")).child({
@@ -126,7 +132,7 @@ export class JsonRpcConnection implements AcpSessionConnection {
       const text = chunk.trim();
       if (text.length > 0) {
         this.logger?.warn("agent stderr 输出", { bytes: chunk.length });
-        if (!this.sentMcpConfiguration)
+        if (!this.hasSensitiveRequests)
           this.logger?.debug("agent stderr 摘要", {
             errorSummary: text.slice(-2000),
           });
@@ -153,6 +159,7 @@ export class JsonRpcConnection implements AcpSessionConnection {
     options: {
       timeoutMs?: number | null;
       owner?: object;
+      isDiagnosticPrivate?: boolean;
       cancelOnTimeout?: boolean;
       beforeDispatch?: () => void;
       afterDispatch?: () => void;
@@ -181,8 +188,11 @@ export class JsonRpcConnection implements AcpSessionConnection {
     if (params !== undefined) {
       payload.params = params;
     }
-    const sensitive = this.isSensitiveRequest(method, params);
-    if (sensitive) this.sentMcpConfiguration = true;
+    const isDiagnosticPrivate = options.isDiagnosticPrivate === true;
+    const sensitive =
+      isDiagnosticPrivate || this.isSensitiveRequest(method, params);
+    if (isDiagnosticPrivate) this.hasPrivateTraffic = true;
+    if (sensitive) this.hasSensitiveRequests = true;
     const timeoutMs =
       options.timeoutMs === undefined
         ? this.requestTimeoutMs
@@ -209,6 +219,7 @@ export class JsonRpcConnection implements AcpSessionConnection {
         method,
         sessionId: context.sessionId,
         sensitive,
+        isDiagnosticPrivate,
         owner: options.owner,
         timer,
         resolve,
@@ -231,13 +242,13 @@ export class JsonRpcConnection implements AcpSessionConnection {
       }
     });
     try {
-      this.sendLine(payload, options.beforeDispatch, delivered);
+      this.sendLine(payload, isDiagnosticPrivate, options.beforeDispatch, delivered);
     } catch (error) {
       this.logger?.error("ACP 请求发送失败", {
         ...context,
         stage: "error",
         durationMs: Math.round(performance.now() - started),
-        error: String(error),
+        error: isDiagnosticPrivate ? "[REDACTED]" : String(error),
       });
       const entry = this.pending.get(id);
       if (entry !== undefined) {
@@ -264,7 +275,7 @@ export class JsonRpcConnection implements AcpSessionConnection {
         ...context,
         stage: "error",
         durationMs: Math.round(performance.now() - started),
-        error: String(error),
+        error: isDiagnosticPrivate ? "[REDACTED]" : String(error),
       });
       throw error;
     } finally {
@@ -283,7 +294,7 @@ export class JsonRpcConnection implements AcpSessionConnection {
   notify(
     method: string,
     params?: Readonly<Record<string, unknown>>,
-    options: { throwOnError?: boolean } = {},
+    options: { throwOnError?: boolean; isDiagnosticPrivate?: boolean } = {},
   ): void {
     if (this.closed) {
       if (options.throwOnError)
@@ -295,7 +306,7 @@ export class JsonRpcConnection implements AcpSessionConnection {
       payload.params = params;
     }
     try {
-      this.sendLine(payload);
+      this.sendLine(payload, options.isDiagnosticPrivate);
     } catch (error) {
       if (options.throwOnError) throw error;
       if (error instanceof AcpWriteError) {
@@ -309,13 +320,13 @@ export class JsonRpcConnection implements AcpSessionConnection {
   }
 
   /** 回写 agent→client 请求的响应。 */
-  respond(id: JsonRpcId, result: unknown): void {
-    this.sendLine({ jsonrpc: "2.0", id, result: result ?? null });
+  respond(id: JsonRpcId, result: unknown, isPrivate = false): void {
+    this.sendLine({ jsonrpc: "2.0", id, result: result ?? null }, isPrivate);
   }
 
   /** 回写 agent→client 请求的错误响应。 */
-  respondError(id: JsonRpcId, code: number, message: string): void {
-    this.sendLine({ jsonrpc: "2.0", id, error: { code, message } });
+  respondError(id: JsonRpcId, code: number, message: string, isPrivate = false): void {
+    this.sendLine({ jsonrpc: "2.0", id, error: { code, message } }, isPrivate);
   }
 
   /** 底层 transport（session 层的 close 需要它终止进程）。 */
@@ -337,6 +348,7 @@ export class JsonRpcConnection implements AcpSessionConnection {
 
   private sendLine(
     payload: Readonly<Record<string, unknown>>,
+    isPrivate = false,
     beforeDispatch?: () => void,
     afterDispatch?: () => void,
   ): void {
@@ -356,6 +368,7 @@ export class JsonRpcConnection implements AcpSessionConnection {
       this.failChannel(String(error));
       throw error;
     }
+    if (isPrivate) return;
     const params = asRecord(payload.params);
     const method = payload.method;
     if (
@@ -395,6 +408,25 @@ export class JsonRpcConnection implements AcpSessionConnection {
         Array.isArray(params?.mcpServers) && params.mcpServers.length > 0);
   }
 
+  private isPrivateNotification(message: Readonly<Record<string, unknown>>): boolean {
+    const params = asRecord(message.params);
+    const id = params?.sessionId;
+    if (typeof id === "string" && this.isPrivateSession?.(id)) return true;
+    // 反向表单可能只有父请求号。父请求结束后已不能安全归属的帧不记录。
+    const parentId = params?.requestId;
+    if (typeof parentId === "number" || typeof parentId === "string") {
+      const parent = this.pending.get(parentId);
+      if (parent) return parent.isDiagnosticPrivate;
+      if (!id && this.hasPrivateTraffic) return true;
+    }
+    // 协议异常时可能缺少归属，不能把这类残帧写成普通会话原文。
+    return this.hasPrivateTraffic && !id && (
+      message.method === "session/update" ||
+      message.method === "session/request_permission" ||
+      message.method === "elicitation/create"
+    );
+  }
+
   private traceNotification(line: string, method: string, message: Readonly<Record<string, unknown>>) {
     const params = asRecord(message.params);
     try {
@@ -408,9 +440,9 @@ export class JsonRpcConnection implements AcpSessionConnection {
   private handleLine(line: string): void {
     const message = parseJsonObject(line);
     if (message === null) {
-      if (!this.sentMcpConfiguration) this.traceRaw(line, "in");
+      if (!this.hasSensitiveRequests) this.traceRaw(line, "in");
       this.logger?.warn("收到非 JSON 对象输出", {
-        ...(this.sentMcpConfiguration
+        ...(this.hasSensitiveRequests
           ? { bytes: line.length }
           : { line: line.slice(0, 400) }),
       });
@@ -421,12 +453,13 @@ export class JsonRpcConnection implements AcpSessionConnection {
     const hasId = typeof id === "number" || typeof id === "string";
     const pending =
       hasId && typeof method !== "string" ? this.pending.get(id) : undefined;
+    const isPrivate = typeof method === "string" && this.isPrivateNotification(message);
     if (
       pending?.sensitive ||
       (hasId &&
         !pending &&
         typeof method !== "string" &&
-        this.sentMcpConfiguration)
+        this.hasSensitiveRequests)
     ) {
       this.traceRaw(
         JSON.stringify({
@@ -439,18 +472,18 @@ export class JsonRpcConnection implements AcpSessionConnection {
         "in",
       );
     } else if (typeof method === "string") {
-      this.traceNotification(line, method, message);
-    } else {
+      if (!isPrivate) this.traceNotification(line, method, message);
+    } else if (hasId || !this.hasSensitiveRequests) {
       this.traceRaw(line, "in");
     }
     if (hasId && typeof method === "string") {
       // fire-and-forget 必须自带 .catch：agent 发出请求后立即死亡、
       // 回调迟后答复是常态路径，此时回写必然失败——任何从这里逃逸的
       // rejection 都会成为 unhandled rejection 崩掉 Node 宿主
-      this.handleServerRequest(id, method, message).catch((error: unknown) => {
+      this.handleServerRequest(id, method, message, isPrivate).catch((error: unknown) => {
         this.logger?.warn("处理 agent 反向请求时出现意外异常", {
           method,
-          reason: describeError(error),
+          reason: isPrivate ? "[REDACTED]" : describeError(error),
         });
       });
       return;
@@ -464,7 +497,7 @@ export class JsonRpcConnection implements AcpSessionConnection {
       return;
     }
     this.logger?.debug("忽略无法分类的 JSON-RPC 消息", {
-      line: line.slice(0, 200),
+      line: this.hasSensitiveRequests ? "[REDACTED]" : line.slice(0, 200),
     });
   }
 
@@ -485,9 +518,11 @@ export class JsonRpcConnection implements AcpSessionConnection {
       const rpcError = isJsonRpcError(error)
         ? error
         : { code: -32603, message: "未知错误结构" };
-      const safeMessage = entry.sensitive
-        ? "Agent 拒绝 MCP 配置请求"
-        : rpcError.message;
+      const safeMessage = entry.isDiagnosticPrivate
+        ? "Agent 拒绝了临时会话请求"
+        : entry.sensitive
+          ? "Agent 拒绝 MCP 配置请求"
+          : rpcError.message;
       const safeData = entry.sensitive ? undefined : rpcError.data;
       this.logger?.error("Agent 返回 JSON-RPC 错误", {
         connectionId: this.connectionId,
@@ -529,12 +564,13 @@ export class JsonRpcConnection implements AcpSessionConnection {
     id: JsonRpcId,
     method: string,
     message: Readonly<Record<string, unknown>>,
+    isPrivate: boolean,
   ): Promise<void> {
     const params = isParamsRecord(message["params"]) ? message["params"] : {};
     const handler = this.serverRequestHandler;
     if (handler === null) {
       this.respondSafely(id, method, () =>
-        this.respondError(id, -32601, `method not found: ${method}`),
+        this.respondError(id, -32601, `method not found: ${method}`, isPrivate),
       );
       return;
     }
@@ -556,7 +592,7 @@ export class JsonRpcConnection implements AcpSessionConnection {
           const line = JSON.stringify({ jsonrpc: "2.0", id, result: result ?? null });
           try {
             await this.transport.writeLineConfirmed(line);
-            this.traceRaw(line, "out");
+            if (!isPrivate) this.traceRaw(line, "out");
             observeResponseWrite(result, true);
           } catch (error) {
             this.failChannel(String(error));
@@ -564,7 +600,7 @@ export class JsonRpcConnection implements AcpSessionConnection {
           }
         } else {
           const written = this.respondSafely(id, method, () =>
-            this.respond(id, result ?? null),
+            this.respond(id, result ?? null, isPrivate),
           );
           observeResponseWrite(result, written);
         }
@@ -577,7 +613,7 @@ export class JsonRpcConnection implements AcpSessionConnection {
       this.logger?.error("ACP 反向请求处理失败", {
         requestId: id,
         method,
-        error: text,
+        error: isPrivate ? "[REDACTED]" : text,
         code: error instanceof AcpMethodNotFoundError ? -32601 : -32000,
       });
       this.respondSafely(id, method, () =>
@@ -585,6 +621,7 @@ export class JsonRpcConnection implements AcpSessionConnection {
           id,
           error instanceof AcpMethodNotFoundError ? -32601 : -32000,
           text,
+          isPrivate,
         ),
       );
     } finally {

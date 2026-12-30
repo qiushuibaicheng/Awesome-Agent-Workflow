@@ -90,8 +90,7 @@
   ],
   "plugins/documents/ui/SourceEditor.tsx": [
     "专用渲染依赖 · @codemirror/state",
-    "专用渲染依赖 · @codemirror/view",
-    "专用渲染依赖 · highlight.js/lib/common"
+    "专用渲染依赖 · @codemirror/view"
   ],
   "plugins/documents/ui/WindowPreview.tsx": [
     "WindowPreview · <input>",
@@ -292,6 +291,56 @@
     "EventFields · <textarea>",
     "EventFields/key · <input>",
     "ScheduleFields · <input>"
+  ],
+  "plugins/scriptCenter/assistant/ScriptAssistant.tsx": [
+    "ScriptAssistant · <input>",
+    "ScriptAssistant · <textarea>",
+    "ScriptAssistant · <textarea>"
+  ],
+  "plugins/scriptCenter/overview/Canvas.tsx": [
+    "PlanDialog · <input>"
+  ],
+  "plugins/scriptCenter/overview/TileDialog.tsx": [
+    "TileDialog · <input>"
+  ],
+  "plugins/scriptCenter/overview/Trend.tsx": [
+    "Graph · <svg>"
+  ],
+  "plugins/scriptCenter/runs/History.tsx": [
+    "History · <input>"
+  ],
+  "plugins/scriptCenter/ui/CenterDialogs.tsx": [
+    "ImportDialog · <input>",
+    "ScriptForm · <input>",
+    "ScriptForm · <input>",
+    "ScriptForm · <input>",
+    "ScriptForm · <textarea>",
+    "TreeDialog · <input>"
+  ],
+  "plugins/scriptCenter/ui/Profiles.tsx": [
+    "ParameterValues · <input>",
+    "PathField · <input>",
+    "ProfileDialog · <input>",
+    "ProfileDialog · <input>",
+    "ProfileDialog · <input>",
+    "ProfileDialog · <input>",
+    "ProfileDialog · <input>",
+    "ProfileDialog · <textarea>",
+    "ProfileDialog · <textarea>"
+  ],
+  "plugins/scriptCenter/ui/RecoverDialog.tsx": [
+    "RecoverDialog · <input>",
+    "RecoverDialog · <input>",
+    "RecoverDialog · <input>"
+  ],
+  "plugins/scriptCenter/ui/ScriptCodeEditor.tsx": [
+    "专用渲染依赖 · @codemirror/commands",
+    "专用渲染依赖 · @codemirror/language",
+    "专用渲染依赖 · @codemirror/state",
+    "专用渲染依赖 · @codemirror/view",
+    "专用渲染依赖 · highlight.js/lib/common",
+    "专用渲染依赖 · highlight.js/lib/languages/dos",
+    "专用渲染依赖 · highlight.js/lib/languages/powershell"
   ],
   "plugins/skills/ui/SkillsSourceSettings.tsx": [
     "SkillsSourceSettings · <input>"
@@ -699,6 +748,11 @@
   ],
   "shared/ui/UiIcon.tsx": [
     "UiIcon · <svg>"
+  ],
+  "shared/ui/codeMirror.ts": [
+    "专用渲染依赖 · @codemirror/state",
+    "专用渲染依赖 · @codemirror/view",
+    "专用渲染依赖 · highlight.js/lib/common"
   ],
   "shared/ui/controls.tsx": [
     "ActionButton · <button>",

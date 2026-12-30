@@ -757,7 +757,7 @@ test("存储数据行、用量记录和 Markdown 表格在大字号下保持可�
     .toBeGreaterThan(90);
 });
 
-test("更新页和 MCP 同状态开关使用完全一致的墨滴样式", async ({ page }) => {
+test("更新页、脚本参数和 MCP 同状态开关使用完全一致的墨滴样式", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const readStyle = (toggle: Locator) =>
     toggle.locator("+ span").evaluate((track) => {
@@ -788,6 +788,14 @@ test("更新页和 MCP 同状态开关使用完全一致的墨滴样式", async 
   await autoCheck.press("Space");
   await expect(autoCheck).not.toBeChecked();
   const unchecked = await readStyle(autoCheck);
+
+  await page.goto("/tests/visual/uiScaleFixture.html?additional-switches");
+  const scriptFlag = page.getByRole("region", { name: "脚本运行参数" }).getByRole("switch", { name: "跳过测试", exact: true });
+  await expect(scriptFlag).toBeChecked();
+  await expect.poll(() => readStyle(scriptFlag)).toEqual(checked);
+  await scriptFlag.press("Space");
+  await expect(scriptFlag).not.toBeChecked();
+  await expect.poll(() => readStyle(scriptFlag)).toEqual(unchecked);
 
   await page.goto("/tests/visual/sidebarTypographyFixture.html?collections");
   await page.getByRole("button", { name: "MCP", exact: true }).click();
@@ -951,6 +959,7 @@ for (const deviceScaleFactor of [1, 1.25]) {
       await applyAppearance();
       for (const name of switchCoverage["plugins/project/ui/settings.tsx"].flat()) await expectSameInk(name);
       await expectSameInk("排序键名");
+      for (const name of switchCoverage["plugins/scriptCenter/ui/Profiles.tsx"].flat()) await expectSameInk(name);
       await page.getByRole("button", { name: "添加自定义 Agent", exact: true }).click();
       const customAnswers = page.getByRole("switch", { name: "支持自定义回答", exact: true });
       await customAnswers.press("Space");
@@ -958,7 +967,8 @@ for (const deviceScaleFactor of [1, 1.25]) {
       await customAnswers.evaluate(element => element.blur());
       await expectSameInk("支持自定义回答", customAnswers);
 
-      await page.goto("/tests/visual/sidebarTypographyFixture.html?collections");
+      // 同色对比始终使用暖白。首帧就用目标主题，避免采样时技能卡片的背景还在从暗色过渡。
+      await page.goto("/tests/visual/sidebarTypographyFixture.html?collections&theme=warm");
       await applyAppearance();
       const skill = page.getByRole("article", { name: "发布准备和回滚预案的完整审查" }).getByRole("switch");
       await expectSameInk("发布准备和回滚预案的完整审查", skill);

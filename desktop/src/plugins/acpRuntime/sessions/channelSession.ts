@@ -13,6 +13,7 @@ export function bindAcpSession<Channel extends AcpChannel>(
   const channel = owner.openChannel({
     background: options.background,
     diagnosticScope: options.diagnosticScope,
+    isDiagnosticPrivate: options.isDiagnosticPrivate,
     project: options.project,
     elicitation: !!options.onElicitation,
     requestTimeoutMs: options.requestTimeoutMs,

@@ -56,6 +56,7 @@ export async function apply(ctx: Context, options?: HostOptions): Promise<void> 
     terminal: host.terminal,
     registerRemoteTerminalResolver: host.registerRemoteTerminalResolver.bind(host),
     process: host.process,
+    scripts: host.scripts,
     skills: host.skills,
     account: host.account,
     readCodeAgentCredit: host.readCodeAgentCredit,

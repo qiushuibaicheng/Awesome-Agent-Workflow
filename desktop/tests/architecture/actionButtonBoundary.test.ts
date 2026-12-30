@@ -241,6 +241,8 @@ it("普通文字按钮使用共享内容和对齐，复合按钮仅保留已登�
     "plugins/project/conversation/ui/SessionPerformanceBadge.tsx",
     "plugins/project/conversation/ui/SessionStatusOverlay.tsx",
     "plugins/project/conversation/ui/TurnUsageBadge.tsx",
+    // 一行对应一份运行回执，保留脚本、状态和时间各列的对齐。
+    "plugins/scriptCenter/runs/History.tsx",
     "plugins/updates/ui/DesktopUpdate.tsx",
     // 组合键录入器逐键渲染 kbd，保留独立键帽与分隔符。
     "plugins/voiceInput/ui/Settings.tsx",

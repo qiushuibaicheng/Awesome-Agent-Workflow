@@ -9,6 +9,7 @@ export const switchCoverage = {
   ],
   "plugins/scheduledTasks/index.ts": [["关闭窗口时留在托盘"]],
   "plugins/scheduledTasks/ui/TaskViews.tsx": [["启用任务"]],
+  "plugins/scriptCenter/ui/Profiles.tsx": [["跳过测试"]],
   "plugins/experiments/ui/ExperimentsSettings.tsx": [["Supervisor"]],
   "plugins/supervisor/ui/settings/GeneralSettings.tsx": [["需要你决定时通知"], ["完成时通知"], ["会话停下后继续推进"], ["需求讨论"]],
   "plugins/supervisor/ui/settings/ScheduleSettings.tsx": [["启用 写日报"]],

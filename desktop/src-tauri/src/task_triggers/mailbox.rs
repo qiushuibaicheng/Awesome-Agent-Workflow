@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+pub use crate::process_output::decode;
+
 pub fn root(instance: &Path) -> PathBuf {
     instance.join("trigger-inbox")
 }
@@ -55,22 +57,4 @@ pub fn brief(text: &str, limit: usize) -> String {
         Some((end, _)) => format!("{}…", &line[..end]),
         None => line.to_owned(),
     }
-}
-
-/// 多数工具输出 UTF-8；`cmd` 自己的报错等用系统代码页。
-pub fn decode(bytes: &[u8]) -> String {
-    if let Ok(text) = std::str::from_utf8(bytes) {
-        return text.to_owned();
-    }
-    #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::Globalization::{CP_OEMCP, MultiByteToWideChar};
-        let size = MultiByteToWideChar(CP_OEMCP, 0, bytes.as_ptr(), bytes.len() as i32, std::ptr::null_mut(), 0);
-        if size > 0 {
-            let mut wide = vec![0u16; size as usize];
-            MultiByteToWideChar(CP_OEMCP, 0, bytes.as_ptr(), bytes.len() as i32, wide.as_mut_ptr(), size);
-            return String::from_utf16_lossy(&wide);
-        }
-    }
-    String::from_utf8_lossy(bytes).into_owned()
 }

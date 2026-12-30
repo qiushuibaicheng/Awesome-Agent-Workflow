@@ -30,6 +30,7 @@ import * as browserPlugin from "../plugins/browser/index.ts";
 import * as remoteProjectPlugin from "../plugins/remoteProject/index.ts";
 import * as scheduledTasksPlugin from "../plugins/scheduledTasks/index.ts";
 import * as taskBoardPlugin from "../plugins/taskBoard/index.ts";
+import * as scriptCenterPlugin from "../plugins/scriptCenter/index.ts";
 import * as experimentsPlugin from "../plugins/experiments/index.ts";
 import { bindExperiments } from "./experiments.ts";
 import * as festivalPlugin from "../plugins/festival/index.ts";
@@ -127,6 +128,7 @@ export function createDesktopRuntime(
       await contribute?.(context);
       await context.plugin(scheduledTasksPlugin);
       await context.plugin(taskBoardPlugin);
+      await context.plugin(scriptCenterPlugin);
       // 实验性功能默认关闭，在设置里打开后才按需加载并装上。
       await context.plugin(experimentsPlugin);
       await bindExperiments(context, {

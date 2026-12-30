@@ -1,0 +1,22 @@
+[data-script-sidebar] [data-script-row] {
+  user-select: none;
+  min-height: 2rem;
+}
+[data-script-sidebar] .sc-file-batch {
+  content-visibility: auto;
+}
+[data-script-sidebar] [data-script-dragging] {
+  opacity: 0.48;
+}
+[data-script-sidebar] [data-script-over] {
+  outline: 1px dashed var(--color-focus-ring);
+  outline-offset: -1px;
+  background: var(--color-selected);
+}
+[data-script-sidebar] [data-script-over="blocked"] {
+  background: var(--color-danger-bg);
+  outline-color: var(--color-danger-ink);
+}
+[data-script-preview] {
+  transform: translate3d(-120%, -120%, 0);
+}

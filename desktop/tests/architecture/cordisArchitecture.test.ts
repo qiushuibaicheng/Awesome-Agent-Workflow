@@ -40,6 +40,7 @@ const plugins = [
   "visual",
   "festival",
   "wrapped",
+  "scriptCenter",
 ] as const;
 const uiOwners = [
   "diagnostics",
@@ -555,6 +556,13 @@ it("keeps plugin names and dependency relations aligned with their production ow
       "workbench.navigationGuard.register",
     ],
     [
+      "scriptCenter",
+      "登记退出检查与收尾",
+      "workbench",
+      "src/plugins/scriptCenter/index.ts",
+      "workbench.registerExit",
+    ],
+    [
       "terminal",
       "登记退出检查与收尾",
       "workbench",
@@ -670,6 +678,7 @@ it("keeps plugin names and dependency relations aligned with their production ow
     ),
   );
 
+  let installedAfterWorkbench: () => unknown = () => undefined;
   const runtime = createTestDesktopRuntime(
     {
       attachPreloading: () => () => {},
@@ -678,11 +687,13 @@ it("keeps plugin names and dependency relations aligned with their production ow
     undefined,
     async (context) => {
       await installDesktopWorkbench(context);
+      installedAfterWorkbench = () => context.get("scriptCenter");
       for (const name of plugins.filter(
         (item) =>
           (item !== "voiceInput" || !!context.host.voice) &&
           item !== "scheduledTasks" &&
           item !== "taskBoard" &&
+          item !== "scriptCenter" &&
           item !== "experiments" &&
           item !== "supervisor",
       ))
@@ -705,6 +716,7 @@ it("keeps plugin names and dependency relations aligned with their production ow
   );
   try {
     const { workbench } = await runtime.ready;
+    expect(installedAfterWorkbench()).toBeDefined();
     const view = workbench.getSnapshot();
     const { helpItems } = view;
     expect(helpItems.map(({ id }) => id)).toContain("shortcuts");
@@ -732,6 +744,7 @@ it("keeps plugin names and dependency relations aligned with their production ow
       "scheduled-tasks",
       "plugin-management",
       "code-review",
+      "script-center",
     ]);
     expect(rail.filter(({ WorkArea }) => WorkArea).map(({ id }) => id)).toEqual(
       [
@@ -741,6 +754,7 @@ it("keeps plugin names and dependency relations aligned with their production ow
         "scheduled-tasks",
         "plugin-management",
         "code-review",
+        "script-center",
       ],
     );
     expect(

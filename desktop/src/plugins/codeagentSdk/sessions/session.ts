@@ -895,12 +895,15 @@ export class SdkSession implements SessionPort {
     options: PromptOptions,
     explicitCommand?: Parameters<SessionExtensions["command"]>[0],
   ) {
+    if (this.options.isTextOnly && explicitCommand)
+      throw new RuntimeDispatchError("not_sent", "纯文本会话不能执行命令");
     const revision = this.revision;
     if (this.options.onPromptStart) await this.options.onPromptStart(sessionId);
     const context = this.options.onPromptContext
       ? await this.options.onPromptContext(sessionId)
       : [];
     if (
+      !this.options.isTextOnly &&
       !explicitCommand &&
       typeof input === "string" &&
       input.startsWith("/") &&
@@ -938,7 +941,7 @@ export class SdkSession implements SessionPort {
       );
     turn.requestedModel = model ?? undefined;
     const match =
-      typeof input === "string" && !context.length
+      !this.options.isTextOnly && typeof input === "string" && !context.length
         ? /^\/([^\s]+)(?:\s+([\s\S]*))?$/.exec(input)
         : null;
     const command =
@@ -1220,20 +1223,23 @@ export class SdkSession implements SessionPort {
     const info = asRecord(raw);
     const code = asString(info?.name);
     if (code === "MessageAbortedError") return this.finish("cancelled");
-    const detail = redactText(
-      asString(asRecord(info?.data)?.message) ??
-        asString(info?.message) ??
-        asString(raw) ??
-        code ??
-        "CodeAgent 会话失败",
-    );
+    // SDK 没有 ACP 原文文件，但服务错误可能回显正文并进入会话失败日志。
+    const detail = this.options.isDiagnosticPrivate
+      ? "CodeAgent 临时会话失败，已隐藏服务错误详情。"
+      : redactText(
+          asString(asRecord(info?.data)?.message) ??
+            asString(info?.message) ??
+            asString(raw) ??
+            code ??
+            "CodeAgent 会话失败",
+        );
     const message = /ECONNREFUSED/.test(detail)
       ? "CodeAgent 服务访问上游被拒绝，请检查模型网关、代理和证书。"
       : detail;
     this.emit({
       type: "agent_error",
       sessionId: this.sessionId,
-      code,
+      code: this.options.isDiagnosticPrivate ? null : code,
       message,
       recoverable: null,
     });
@@ -1327,7 +1333,9 @@ export class SdkSession implements SessionPort {
     if (isActiveStatus(status)) {
       if (turn?.hasDispatched) turn.isActive = true;
       else this.isBusy = true;
-      if (status === "retry")
+      if (status === "retry" && this.options.isDiagnosticPrivate)
+        this.warn("CodeAgent 正在重试");
+      else if (status === "retry")
         this.warn(
           redactText(
             asString(asRecord(props.status)?.message) ?? "CodeAgent 正在重试",

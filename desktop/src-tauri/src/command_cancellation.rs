@@ -16,12 +16,12 @@ fn validate(id: &str) -> Result<(), String> {
         .map(|_| ())
         .map_err(|_| "无效的命令标识".into())
 }
-struct Operation {
+pub(crate) struct Operation {
     id: String,
     cancelled: Arc<AtomicBool>,
 }
 impl Operation {
-    fn start(id: String) -> Result<Self, String> {
+    pub(crate) fn start(id: String) -> Result<Self, String> {
         validate(&id)?;
         let mut map = operations().lock().map_err(|e| e.to_string())?;
         map.retain(|_, entry| entry.1 || entry.2.elapsed().as_secs() < 60);
@@ -43,6 +43,10 @@ impl Operation {
             id,
             cancelled: entry.0.clone(),
         })
+    }
+
+    pub(crate) fn flag(&self) -> &AtomicBool {
+        &self.cancelled
     }
 }
 impl Drop for Operation {

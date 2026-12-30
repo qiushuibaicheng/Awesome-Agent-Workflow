@@ -23,6 +23,8 @@ export function completeSessionIdentity(
   options: {
     annotationDrafts?: AnnotationDraftService;
     restored?: boolean;
+    /** 临时会话可以只在内存中显示消息，不绑定快照或发送队列。 */
+    isMemoryOnly?: boolean;
     publish: () => void;
   },
 ): void | Promise<void> {
@@ -47,7 +49,7 @@ export function completeSessionIdentity(
   );
   state.setSessionConfig(runtime.session.configOptions ?? []);
   const scope = `${pathKey(runtime.workspacePath)}#${sessionId}`;
-  const target = state.setSessionLogTarget(scope);
+  const target = state.setSessionLogTarget(options.isMemoryOnly ? null : scope);
   const publish = () => {
     if (runtime.disposed || runtime.recovering || runtime.session.sessionId !== sessionId)
       throw new SessionClosedError("会话已失效，不能绑定历史或草稿");
@@ -57,7 +59,10 @@ export function completeSessionIdentity(
     state.openSession(sessionId);
   };
   const restoreAndPublish = () => {
-    const restore = options.restored && state.items.length === 0 ? state.restoreSessionLog(scope) : undefined;
+    const restore =
+      !options.isMemoryOnly && options.restored && state.items.length === 0
+        ? state.restoreSessionLog(scope)
+        : undefined;
     if (restore) return restore.then(publish);
     publish();
   };

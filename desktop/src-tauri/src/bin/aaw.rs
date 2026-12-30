@@ -8,6 +8,8 @@ use std::process::ExitCode;
 mod command_path;
 #[path = "../instance_dir.rs"]
 mod instance_dir;
+#[path = "../process_output.rs"]
+mod process_output;
 #[path = "../task_triggers/mailbox.rs"]
 mod mailbox;
 

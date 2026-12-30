@@ -29,6 +29,7 @@ import { createGitHost } from "../filesystem/git.ts";
 import { createHostExitGate } from "./exitGate.ts";
 import { createTerminalHost } from "../process/terminal.ts";
 import { createHostProcessRunner } from "../process/processRunner.ts";
+import { createScriptHost } from "../process/scripts.ts";
 import { createUpdatesHost } from "../adapters/updates.ts";
 import { createAgentInstallHost } from "../adapters/agentInstall.ts";
 import { createWorkflowEngineHost } from "../adapters/workflowEngine.ts";
@@ -299,6 +300,7 @@ export class DesktopHost implements HostService {
     };
   }
   readonly process: HostService["process"];
+  readonly scripts: HostService["scripts"];
   readonly skills: HostService["skills"];
   readonly account: HostService["account"];
   readonly updates: HostService["updates"];
@@ -583,6 +585,9 @@ export class DesktopHost implements HostService {
         : {}),
     };
     this.account = createAccountHost(backend, this.resources);
+    this.scripts = isTauriEnv()
+      ? createScriptHost(this.invoke, this.resources)
+      : undefined;
     this.process = {
       run: (request) => this.resources.run(() => runner.run(request)),
       exists: (path) => this.resources.run(() => runner.exists(path)),

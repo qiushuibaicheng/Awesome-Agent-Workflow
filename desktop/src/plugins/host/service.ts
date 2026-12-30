@@ -28,6 +28,7 @@ import type {
   HostStorage,
   OpsSidecarHost,
   ProcessRunner,
+  ScriptHost,
   PtyNativeHost,
   RemoteDocumentFileProvider,
   RemoteGitProvider,
@@ -161,6 +162,8 @@ export interface HostService {
   readonly terminal: PtyNativeHost;
   registerRemoteTerminalResolver(resolver: RemoteTerminalResolver): () => void;
   readonly process: ProcessRunner;
+  /** 仅桌面主窗口提供本地脚本执行。 */
+  readonly scripts?: ScriptHost;
   readonly skills: SkillFiles;
   readonly account: AccountHost;
   readCodeAgentCredit(): Promise<CodeAgentCreditResult>;

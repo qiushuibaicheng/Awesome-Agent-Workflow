@@ -26,6 +26,8 @@ mod turn_changes;
 mod skill_library;
 mod optimization;
 mod command_cancellation;
+mod process_output;
+mod script_center;
 mod marketplace;
 mod mcp_management;
 pub use mcp_management::run_managed_stdio;
@@ -147,6 +149,7 @@ pub fn run_with_context(context: tauri::Context<tauri::Wry>) {
     let builder = tauri::Builder::default()
         .manage(text_window::Windows::default())
         .manage(panel_files::PanelWatchers::default())
+        .manage(script_center::ScriptPage::default())
         .manage(browser::host::BrowserHost::default())
         .manage(mcp_management::ProxyHost::default())
         .manage(codeagent_credit::CreditQuota::default())
@@ -225,6 +228,7 @@ pub fn run_with_context(context: tauri::Context<tauri::Wry>) {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 if webview.label() == "main" {
                     resource_monitor::retire_main_page();
+                    webview.state::<script_center::ScriptPage>().retire();
                     webview.state::<codeagent_sdk::CodeAgentHost>().retire();
                     webview.state::<panel_files::PanelWatchers>().clear();
                     browser::host::retire_page(webview.app_handle(), "main");
@@ -511,6 +515,10 @@ pub fn run_with_context(context: tauri::Context<tauri::Wry>) {
             commands::run_command,
             command_cancellation::run_cancellable_command,
             command_cancellation::cancel_command,
+            script_center::script_discover,
+            script_center::script_run,
+            script_center::storage::script_storage_load,
+            script_center::storage::script_storage_save,
             commands::path_exists,
             commands::list_dir_names,
             commands::copy_dir,
@@ -608,6 +616,7 @@ pub fn run_with_context(context: tauri::Context<tauri::Wry>) {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 voice_input::close(Some(window.label()));
                 if window.label() == "main" {
+                    window.state::<script_center::ScriptPage>().retire();
                     window.state::<codeagent_sdk::CodeAgentHost>().retire();
                     if let Some(diagnostics) = window.app_handle().get_webview_window("diagnostics")
                     {
@@ -657,6 +666,7 @@ pub fn run_with_context(context: tauri::Context<tauri::Wry>) {
     // `App::run` 不返回（事件循环结束即进程退出），没有可 expect 的返回值。
     app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event {
+            app_handle.state::<script_center::ScriptPage>().retire();
             #[cfg(windows)]
             browser::agent_browser::shutdown();
             #[cfg(aaw_navigation)]

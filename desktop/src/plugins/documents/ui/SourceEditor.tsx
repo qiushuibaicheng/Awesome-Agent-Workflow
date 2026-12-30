@@ -20,7 +20,7 @@ import {
   WidgetType,
   type ViewUpdate,
 } from "@codemirror/view";
-import hljs from "highlight.js/lib/common";
+import { sourceSyntax } from "../../../shared/ui/codeMirror.ts";
 import {
   MarkdownSourceEditor,
   type MarkdownEditorApi,
@@ -60,103 +60,26 @@ const locateNumber = lineNumbers({
   },
 });
 
-// 保持行内的文字归 CM 管理。高亮器只提供可见区的样式区间，绝不挂载其 HTML。
-function syntax(language: string): Extension {
-  const supported = hljs.getLanguage(language);
-  function build(view: EditorView) {
-    const marks: Range<Decoration>[] = [];
-    const doc = view.state.doc;
-    for (const { from, to } of view.visibleRanges) {
-      for (let at = from; at <= to;) {
-        const line = doc.lineAt(at);
-        const start = Math.max(at, line.from);
-        const end = Math.min(to, line.to);
-        if (end > start)
-          marks.push(
-            Decoration.mark({ tagName: "code", class: "pl-2" }).range(
-              start,
-              end,
-            ),
-          );
-        at = line.to + 1;
-      }
-    }
-    return Decoration.set(marks, true);
-  }
-  function tokens(view: EditorView) {
-    const marks: Range<Decoration>[] = [];
-    if (!supported) return Decoration.none;
-    const template = document.createElement("template");
-    const doc = view.state.doc;
-    function highlight(from: number, to: number) {
-      const text = doc.sliceString(from, to);
-      template.innerHTML = hljs.highlight(text, {
-        language,
-        ignoreIllegals: true,
-      }).value;
-      if (template.content.textContent !== text) return;
-      let offset = from;
-      function visit(node: Node) {
-        const start = offset;
-        if (node.nodeType === Node.TEXT_NODE)
-          offset += node.textContent?.length ?? 0;
-        else for (const child of node.childNodes) visit(child);
-        if (node instanceof HTMLElement && node.className && offset > start) {
-          const docComment = language === "java" && node.classList.contains("hljs-comment")
-            && node.textContent?.startsWith("/**");
-          marks.push(
-            Decoration.mark({ class: docComment ? "hljs-comment aaw-javadoc" : node.className }).range(start, offset),
-          );
-          if (docComment)
-            markDocParameters(node.textContent, (a, b) => {
-              marks.push(Decoration.mark({ class: "aaw-doc-param" }).range(start + a, start + b));
-            });
-        }
-      }
-      visit(template.content);
-    }
-    for (const { from, to } of view.visibleRanges) {
-      // 优先沿行边界切块。单行很长时按 UTF-16 安全边界继续，不能遗漏尾部。
-      for (let start = from; start < to;) {
-        let end = Math.min(start + 32768, to);
-        if (end < to) {
-          const boundary = doc.lineAt(end).from;
-          if (boundary > start) end = boundary;
-          else if (/[\uD800-\uDBFF]/.test(doc.sliceString(end - 1, end))) end--;
-        }
-        highlight(start, end);
-        start = end;
-      }
-    }
-    return Decoration.set(marks, true);
-  }
-  return [
-    EditorView.outerDecorations.of(build),
-    EditorView.theme({
-      ".aaw-javadoc": { color: "var(--color-ok-ink)" },
-      ".aaw-doc-param": { color: "var(--color-ink)" },
-      ".aaw-javadoc .hljs-doctag": {
-        color: "inherit",
-        fontWeight: "600",
-        textDecoration: "underline",
-        textUnderlineOffset: "0.15em",
-      },
-    }),
-    ViewPlugin.fromClass(
-      class {
-        decorations;
-        constructor(view: EditorView) {
-          this.decorations = tokens(view);
-        }
-        update(update: ViewUpdate) {
-          if (update.docChanged || update.viewportChanged)
-            this.decorations = tokens(update.view);
-        }
-      },
-      { decorations: (p) => p.decorations },
-    ),
-  ];
+// Java 注释样式仅在文档插件生效。
+function javaTokenClass(node: HTMLElement, start: number, marks: Range<Decoration>[]) {
+  if (!node.classList.contains("hljs-comment") || !node.textContent?.startsWith("/**"))
+    return undefined;
+  markDocParameters(node.textContent, (a, b) => {
+    marks.push(Decoration.mark({ class: "aaw-doc-param" }).range(start + a, start + b));
+  });
+  return "hljs-comment aaw-javadoc";
 }
+
+const javaTheme = EditorView.theme({
+  ".aaw-javadoc": { color: "var(--color-ok-ink)" },
+  ".aaw-doc-param": { color: "var(--color-ink)" },
+  ".aaw-javadoc .hljs-doctag": {
+    color: "inherit",
+    fontWeight: "600",
+    textDecoration: "underline",
+    textUnderlineOffset: "0.15em",
+  },
+});
 
 class PeekWidget extends WidgetType {
   constructor(readonly target: HTMLElement) {
@@ -268,8 +191,10 @@ export function SourceEditor({
     };
   }, []);
   const highlighting = useMemo(
-    () => syntax(path.split(".").at(-1)?.toLowerCase() ?? "text"),
-    [path],
+    () => sourceSyntax(path.split(".").at(-1)?.toLowerCase() ?? "text", {
+      tokenClass: java ? javaTokenClass : undefined,
+    }),
+    [path, java],
   );
   const assistance = useMemo(
     () =>
@@ -331,6 +256,7 @@ export function SourceEditor({
       ...(java
         ? [
             docMode(all),
+            javaTheme,
             EditorView.theme({
               ".aaw-doc-card": {
                 display: "inline-block",

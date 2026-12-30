@@ -7,6 +7,7 @@ import { expect, it } from "vitest";
 const rawSvg = new Map([
   ["plugins/git/ui/GitHistory.tsx", "0 0 ${graphSize} ${size}"],
   ["shared/ui/UiIcon.tsx", "ui-icon"],
+  ["plugins/scriptCenter/overview/Trend.tsx", "0 0 100 100"],
   ["plugins/diagnostics/ui/ResourceReport.tsx", "0 0 600 160"],
   ["plugins/diagnostics/ui/perf/MemoryChart.tsx", "0 0 ${WIDTH} ${HEIGHT}"],
 ]);
@@ -219,7 +220,7 @@ it("routes desktop glyphs, text and control heights through scalable UI styles",
       ) {
         const value = node.initializer.getText(ast);
         const editorDecoration =
-          file === "plugins/documents/ui/MarkdownSourceEditor.tsx" &&
+          file === "shared/ui/codeMirror.ts" &&
           value === '"0"';
         const terminalFont =
           file === "plugins/terminal/ui/TerminalSessionView.tsx" &&
@@ -242,7 +243,7 @@ it("routes desktop glyphs, text and control heights through scalable UI styles",
         }
       }
       if (
-        file === "plugins/documents/ui/MarkdownSourceEditor.tsx" &&
+        file === "shared/ui/codeMirror.ts" &&
         ts.isPropertyAssignment(node) &&
         ["width", "height"].includes(node.name.getText(ast)) &&
         ts.isPropertyAssignment(node.parent.parent) &&

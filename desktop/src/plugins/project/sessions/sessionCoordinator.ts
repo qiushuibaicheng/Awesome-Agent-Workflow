@@ -500,8 +500,12 @@ export function createSessionCoordinator({
       remote
     )
       throw new Error("远程工具尚无法确认会话归属，已阻止本机执行");
-    const explicit = runtime.openTools?.(session.agentInfo) ?? [];
-    const resolved: SessionToolsResolution = !sessionDomains(session).tools.acceptsSessionTools
+    const explicit = runtime.onRefused
+      ? []
+      : (runtime.openTools?.(session.agentInfo) ?? []);
+    const isToolFree =
+      !!runtime.onRefused || !sessionDomains(session).tools.acceptsSessionTools;
+    const resolved: SessionToolsResolution = isToolFree
       ? { servers: [], establish: () => {} }
       : await sessionTools.resolve({
           runtimeId: session.runtimeId,
@@ -1271,6 +1275,26 @@ export function createSessionCoordinator({
       force: exitForce,
       onClosing: () => projectFactory.removeSession(runtime),
       onClosed: async () => {
+        if (runtime.pluginOpened && runtime.onRefused) {
+          // 助手每次新建临时目录，关闭时只回收没有其他使用者的临时项目。
+          const path = runtime.workspacePath;
+          const key = pathKey(path);
+          if (sessionId)
+            activity.getState().forget(path, sessionId, runtime.agentKey);
+          const workspace = workspaceStore.getState();
+          const owner = projectFactory
+            .list()
+            .find((item) => pathKey(item.workspacePath) === key);
+          if (
+            owner?.sessions.size === 0 &&
+            !closing &&
+            !projectClosures.has(key) &&
+            !isPrivateWorkspace(workspace, path) &&
+            !knownWorkspacePaths(workspace).some((item) => pathKey(item) === key)
+          )
+            await projectFactory.close(path, disposeRuntime);
+          return;
+        }
         if (!sessionId || runtime.listOnly || !matchesSessionSource(runtime, sessionId)) return;
         const browser = getBrowser();
         if (!browser.isAvailable()) return;
@@ -2346,6 +2370,16 @@ export function createSessionCoordinator({
     options: PluginSessionOptions,
   ): Promise<SessionTarget> {
     const { workspacePath } = options;
+    if (
+      options.onRefused &&
+      (!options.ephemeral ||
+        options.resumeSessionId ||
+        options.tools ||
+        !isAbsolutePath(workspacePath) ||
+        isRemoteProjectPath(workspacePath) ||
+        (options.cwd && options.cwd !== workspacePath))
+    )
+      throw new Error("纯文本会话只能在本机新建，不能恢复会话或挂载工具");
     const bound = options.agentId
       ? boundBackgroundAgent(workspacePath, options.agentId, options.ephemeral === true)
       : undefined;
@@ -2373,6 +2407,7 @@ export function createSessionCoordinator({
       if (!isProjectSession(workspacePath, agentKey, resumeId, options.cwd)) throw new Error("该会话属于其他项目");
       const existing = findSessionRuntime(workspacePath, agentKey, resumeId);
       if (existing) {
+        if (existing.onRefused) throw new Error("临时纯文本会话不能复用");
         // 用户那边正在恢复这个会话的历史（如刷新后自动打开）：等恢复完再交给插件，
         // 免得插件发的消息插进回放中途，让恢复放弃补回消息的显示方式等本地信息。
         await sessionFactory.settled(existing);
@@ -2418,6 +2453,11 @@ export function createSessionCoordinator({
         historyId: resumeId ?? undefined,
         openTools: options.tools,
         ephemeral: options.ephemeral,
+        ...(options.onRefused && {
+          onRefused: options.onRefused,
+          isDiagnosticPrivate: true,
+          approvalMode: "ask",
+        }),
       },
     );
     if (!runtime) {
@@ -2453,6 +2493,7 @@ export function createSessionCoordinator({
       }
       const binding = completeSessionIdentity(runtime, sessionId, {
         restored: resumeId !== null,
+        isMemoryOnly: !!options.onRefused,
         publish: options.ephemeral
           ? () => {}
           : () =>
@@ -2886,10 +2927,20 @@ export function createSessionCoordinator({
       readonly ephemeral?: boolean;
       /** 只读副本：不给浏览器工具，授权和提问一律拒绝。 */
       readonly onRefused?: () => void;
+      readonly isDiagnosticPrivate?: boolean;
       readonly historyId?: string;
       readonly handoff?: { revision: number; runtimeId: string; adapter: AgentAdapter };
     },
   ): Promise<SessionRuntime | null> {
+    if (retained?.onRefused) {
+      plugin = {
+        ...plugin,
+        ephemeral: true,
+        onRefused: retained.onRefused,
+        isDiagnosticPrivate: retained.pluginOpened,
+        approvalMode: "ask",
+      };
+    }
     const handoff = plugin?.handoff;
     const adapter = handoff?.adapter ?? retained?.adapter ?? backgroundAdapter ?? currentAdapter();
     if (!adapter) {
@@ -2923,6 +2974,8 @@ export function createSessionCoordinator({
             verifyEditorContext: (context) =>
               editorVerifier.verify(workspacePath, agentKey, context),
             prepareSkillPrompt: (text, isCurrent) => {
+              // 临时纯文本会话只发送用户已确认的内容，不隐式挂载技能或补充上下文。
+              if (plugin?.onRefused) return;
               for (const skill of promptSkills.getState()) {
                 const prepared = skill.prepare(text, { workspacePath, cwd: resolvedCwd, isCurrent });
                 if (prepared) return prepared;
@@ -3018,6 +3071,8 @@ export function createSessionCoordinator({
         );
       };
       const sessionOptions: RuntimeSessionOptions = {
+        ...(plugin?.onRefused && { isTextOnly: true }),
+        ...(plugin?.isDiagnosticPrivate && { isDiagnosticPrivate: true }),
         ...(expectedParentId && { expectedParentId }),
         diagnosticScope: encodeURIComponent(
           JSON.stringify([agentKey, pathKey(workspacePath)]),
@@ -3239,6 +3294,7 @@ export function createSessionCoordinator({
         workspacePath,
         ...(resolvedCwd !== workspacePath ? { cwd: resolvedCwd } : {}),
         ...(plugin?.approvalMode ? { approvalMode: plugin.approvalMode } : {}),
+        ...(plugin?.onRefused ? { onRefused: plugin.onRefused } : {}),
         ...((retained?.openTools ?? plugin?.openTools)
           ? { openTools: retained?.openTools ?? plugin?.openTools }
           : {}),
@@ -3290,7 +3346,7 @@ export function createSessionCoordinator({
       const runtime = candidate;
       attachRuntime(runtime);
 
-      if (!backgroundAdapter && isCurrent()) {
+      if (!backgroundAdapter && !plugin?.onRefused && isCurrent()) {
         runtime.listed = projectFactory.open(workspacePath).history(agentKey).filter(
           ({ sessionId }) => isProjectSession(workspacePath, agentKey, sessionId),
         );

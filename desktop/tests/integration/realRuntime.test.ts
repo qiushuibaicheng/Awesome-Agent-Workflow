@@ -8,6 +8,7 @@ import { createTestDesktopRuntime as createDesktopRuntime } from "../helpers/des
 import {
   bindRuntimeServices,
   switchRuntimeAgent,
+  closePluginSessionRuntime,
   projectFactory,
   projectIndexes,
   browser as testBrowser,
@@ -1538,6 +1539,59 @@ describe("openRealWorkspace：恢复后切会话视图（P1-8）", () => {
 });
 
 describe("openRealWorkspace：审批默认模式分派（P0-4）", () => {
+  it("临时纯文本会话即使在自动放行下也拒绝授权，不装配额外工具", async () => {
+    const onRefused = vi.fn();
+    const provider = vi.fn(() => []);
+    const stop = registerSessionTools(provider);
+    const workspacePath = "D:/test-text-only";
+    const request = { workspacePath, onRefused, ephemeral: true };
+    const saved = projectPreferences.getState().approvalMode;
+    projectPreferences.setApprovalMode("auto-allow");
+    try {
+      for (const invalid of [
+        { ephemeral: false },
+        { resumeSessionId: "other" },
+        { tools: provider },
+        { workspacePath: "." },
+        { cwd: "D:/other" },
+      ]) {
+        await expect(
+          openPluginSessionRuntime({ ...request, ...invalid }),
+        ).rejects.toThrow("纯文本会话");
+      }
+      const opened = await openPluginSessionRuntime(request);
+      expect(provider).not.toHaveBeenCalled();
+      const responder = fakeSessionControl.instances.find(
+        (session) => session.sessionId === opened.sessionId,
+      )?.permissionResponder;
+      expect(responder).toBeTypeOf("function");
+      expect(
+        await responder!(
+          opened.sessionId!,
+          TOOL_CALL,
+          CHRYS_PERMISSION_OPTIONS,
+        ),
+      ).toEqual({
+        outcome: "selected",
+        optionId: "reject",
+      });
+      expect(onRefused).toHaveBeenCalledOnce();
+      expect(useApprovalStore.getState().pending).toHaveLength(0);
+      await closePluginSessionRuntime(opened);
+      expect(
+        projectIndexes.activity.getState().entries[
+          sessionActivityKey(workspacePath, opened.sessionId!, opened.agentKey)
+        ],
+      ).toBeUndefined();
+      expect(
+        projectFactory.list().some((item) => item.workspacePath === workspacePath),
+      ).toBe(false);
+    } finally {
+      projectPreferences.setApprovalMode(saved);
+      stop();
+    }
+  });
+
   /** 打开会话并取出装配时注入的权限审批回调。 */
   async function openAndGetResponder() {
     await openRealWorkspace(WORKSPACE);

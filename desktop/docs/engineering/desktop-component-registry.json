@@ -2251,6 +2251,248 @@
       "\"time\"/Icon → shared/ui/icons.tsx#ClockIcon"
     ]
   },
+  "plugins/scriptCenter/assistant/ScriptAssistant.tsx": {
+    "definitions": {
+      "提示与确认": [
+        "ScriptAssistant"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/scriptCenter/assistant/ScriptChanges.tsx": {
+    "definitions": {
+      "内容与专用绘制": [
+        "ScriptChanges"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/scriptCenter/index.ts": {
+    "definitions": {
+      "导航与列表": [
+        "Sidebar"
+      ],
+      "布局与操纵": [
+        "apply/(returned)",
+        "apply/(returned)",
+        "apply/ScriptWorkspace",
+        "apply/SidebarView"
+      ]
+    },
+    "targets": [
+      "apply/(returned)/ScriptSidebar → plugins/scriptCenter/index.ts#apply/ScriptSidebar",
+      "apply/import → ./sidebar/ScriptSidebar.tsx",
+      "apply/import → ./ui/ScriptWorkspace.tsx",
+      "apply/sidebar/section/Icon → shared/ui/icons.tsx#CodeSlashIcon",
+      "apply/sidebar/section/View → plugins/scriptCenter/index.ts#apply/SidebarView",
+      "apply/sidebar/section/WorkArea → plugins/scriptCenter/index.ts#apply/ScriptWorkspace"
+    ]
+  },
+  "plugins/scriptCenter/overview/Canvas.tsx": {
+    "definitions": {
+      "布局与操纵": [
+        "Canvas"
+      ],
+      "提示与确认": [
+        "PlanDialog"
+      ],
+      "内容与专用绘制": [
+        "Thumbnail"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/scriptCenter/overview/Overview.tsx": {
+    "definitions": {
+      "图标与内容标识": [
+        "FileLabel"
+      ],
+      "布局与操纵": [
+        "Overview",
+        "plugins/scriptCenter/overview/Canvas.tsx#Canvas@content"
+      ],
+      "命令按钮": [
+        "Start"
+      ],
+      "状态与统计": [
+        "SummaryCard"
+      ]
+    },
+    "targets": [
+      "plugins/scriptCenter/overview/Canvas.tsx#Canvas@content → (inline)"
+    ]
+  },
+  "plugins/scriptCenter/overview/TileDialog.tsx": {
+    "definitions": {
+      "提示与确认": [
+        "TileDialog"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/scriptCenter/overview/Trend.tsx": {
+    "definitions": {
+      "状态与统计": [
+        "Graph",
+        "Trend"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/scriptCenter/runs/History.tsx": {
+    "definitions": {
+      "导航与列表": [
+        "ArtifactList",
+        "History",
+        "Records"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/scriptCenter/runs/RunDialogs.tsx": {
+    "definitions": {
+      "内容与专用绘制": [
+        "Output"
+      ],
+      "提示与确认": [
+        "Receipt",
+        "RunConfirm"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/scriptCenter/sidebar/DragPreview.tsx": {
+    "definitions": {
+      "提示与确认": [
+        "DragPreview"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/scriptCenter/sidebar/ScriptSidebar.tsx": {
+    "definitions": {
+      "导航与列表": [
+        "BranchContents",
+        "FileBatch",
+        "FileRow",
+        "ScriptSidebar",
+        "ScriptSidebar/branchView",
+        "ScriptSidebar/branchView/plugins/scriptCenter/sidebar/ScriptSidebar.tsx#BranchContents@render",
+        "ScriptSidebar/directoryView",
+        "ScriptSidebar/fileRows",
+        "ScriptSidebar/fileRows/plugins/scriptCenter/sidebar/ScriptSidebar.tsx#FileBatch@render",
+        "ScriptSidebar/plugins/scriptCenter/sidebar/ScriptSidebar.tsx#BranchContents@render",
+        "ScriptSidebar/scriptRowView"
+      ]
+    },
+    "targets": [
+      "Icon → shared/ui/icons.tsx#ArchiveIcon",
+      "Icon → shared/ui/icons.tsx#BarChart3Icon",
+      "Icon → shared/ui/icons.tsx#ClockIcon",
+      "ScriptSidebar/branchView/plugins/scriptCenter/sidebar/ScriptSidebar.tsx#BranchContents@render → (inline)",
+      "ScriptSidebar/fileRows/plugins/scriptCenter/sidebar/ScriptSidebar.tsx#FileBatch@render → (inline)",
+      "ScriptSidebar/plugins/scriptCenter/sidebar/ScriptSidebar.tsx#BranchContents@render → (inline)"
+    ]
+  },
+  "plugins/scriptCenter/ui/CenterDialogs.tsx": {
+    "definitions": {
+      "提示与确认": [
+        "CenterDialogs",
+        "ClearHistoryDialog",
+        "ExportDialog",
+        "ImportDialog",
+        "TreeDialog"
+      ],
+      "编辑输入": [
+        "ScriptForm"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/scriptCenter/ui/Detail.tsx": {
+    "definitions": {
+      "布局与操纵": [
+        "Detail"
+      ],
+      "编辑输入": [
+        "ScriptCodeEditor",
+        "Source"
+      ],
+      "导航与列表": [
+        "Versions"
+      ]
+    },
+    "targets": [
+      "import → ./ScriptCodeEditor.tsx"
+    ]
+  },
+  "plugins/scriptCenter/ui/Profiles.tsx": {
+    "definitions": {
+      "提示与确认": [
+        "InterpreterDialog",
+        "ProfileDialog"
+      ],
+      "编辑输入": [
+        "ParameterValues",
+        "PathField"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/scriptCenter/ui/RecoverDialog.tsx": {
+    "definitions": {
+      "提示与确认": [
+        "RecoverDialog"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/scriptCenter/ui/ScriptCodeEditor.tsx": {
+    "definitions": {
+      "编辑输入": [
+        "ScriptCodeEditor"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/scriptCenter/ui/ScriptWorkspace.tsx": {
+    "definitions": {
+      "布局与操纵": [
+        "ScriptWorkspace"
+      ],
+      "提示与确认": [
+        "SuccessNotice"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/scriptCenter/ui/common.tsx": {
+    "definitions": {
+      "提示与确认": [
+        "Dialog"
+      ],
+      "编辑输入": [
+        "Field"
+      ],
+      "命令按钮": [
+        "RunButton"
+      ],
+      "状态与统计": [
+        "RunStatus"
+      ]
+    },
+    "targets": []
+  },
+  "plugins/scriptCenter/ui/deferredView.ts": {
+    "definitions": {
+      "布局与操纵": [
+        "deferredView/DeferredView"
+      ]
+    },
+    "targets": [
+      "deferredView/start/View → plugins/scriptCenter/ui/deferredView.ts#deferredView/start/View"
+    ]
+  },
   "plugins/skills/ui/SkillCards.tsx": {
     "definitions": {
       "命令按钮": [

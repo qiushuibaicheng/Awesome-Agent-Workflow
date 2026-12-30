@@ -24,6 +24,8 @@ export interface SessionRuntimeResources {
   ) => readonly McpServer[];
   /** 这次会话单独指定的授权方式；缺省跟随设置。 */
   readonly approvalMode?: ApprovalMode;
+  /** 临时文本会话的拒绝策略，重连时须沿用。 */
+  readonly onRefused?: () => void;
   readonly agentKey: string;
   listed: readonly SessionInfo[];
   disposed: boolean;
@@ -88,6 +90,7 @@ export class SessionRuntime {
   declare cwd: SessionRuntimeResources["cwd"];
   declare openTools: SessionRuntimeResources["openTools"];
   declare readonly approvalMode: SessionRuntimeResources["approvalMode"];
+  declare readonly onRefused: SessionRuntimeResources["onRefused"];
   declare agentKey: SessionRuntimeResources["agentKey"];
   declare listed: SessionRuntimeResources["listed"];
   declare disposed: SessionRuntimeResources["disposed"];

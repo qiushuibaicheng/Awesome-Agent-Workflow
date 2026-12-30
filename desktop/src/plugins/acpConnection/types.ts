@@ -53,6 +53,8 @@ export interface AcpSessionConnection {
 
 export interface AcpChannelOptions {
   readonly diagnosticScope?: string;
+  /** 仅保护本通道，不改变共享连接上其他会话的原文采集。 */
+  readonly isDiagnosticPrivate?: boolean;
   readonly background?: boolean;
   readonly elicitation?: boolean;
   readonly requestTimeoutMs?: number;
